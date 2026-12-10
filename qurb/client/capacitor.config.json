@@ -1,0 +1,11 @@
+{
+  "appId": "app.qurb.chat",
+  "appName": "قُرب",
+  "webDir": "dist",
+  "android": {
+    "allowMixedContent": false
+  },
+  "server": {
+    "androidScheme": "https"
+  }
+}

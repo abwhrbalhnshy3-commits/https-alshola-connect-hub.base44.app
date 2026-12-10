@@ -1,0 +1,63 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: dark;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  @apply bg-ink-950 font-sans text-slate-100 antialiased;
+  overscroll-behavior-y: none;
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-thumb {
+  @apply rounded-full bg-white/10;
+}
+
+input,
+textarea,
+button {
+  font-family: inherit;
+}
+
+.field {
+  @apply w-full rounded-2xl border border-white/5 bg-ink-850 px-4 py-3.5 text-[15px] text-slate-100 placeholder:text-slate-500 outline-none transition focus:border-qurb/60 focus:bg-ink-800;
+}
+
+.btn-primary {
+  @apply w-full rounded-2xl bg-gradient-to-l from-emerald-400 to-qurb py-3.5 text-[15px] font-extrabold text-ink-950 shadow-glow transition active:scale-[0.99] disabled:opacity-60;
+}
+
+.card {
+  @apply rounded-3xl border border-white/5 bg-ink-850/80 backdrop-blur;
+}
+
+.bubble-in {
+  @apply rounded-2xl rounded-tr-md bg-ink-800 px-3.5 py-2.5 text-[15px] leading-relaxed text-slate-100;
+}
+
+.bubble-out {
+  @apply rounded-2xl rounded-tl-md bg-gradient-to-l from-emerald-400 to-qurb px-3.5 py-2.5 text-[15px] font-medium leading-relaxed text-ink-950;
+}
+
+.chat-bg {
+  background-color: #070c10;
+  background-image: radial-gradient(rgba(45, 212, 191, 0.07) 1px, transparent 1px);
+  background-size: 22px 22px;
+}
+
+.safe-bottom {
+  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 0.75rem);
+}
