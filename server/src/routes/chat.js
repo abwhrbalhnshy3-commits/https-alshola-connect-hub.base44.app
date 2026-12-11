@@ -173,7 +173,10 @@ router.get('/conversations/:id/messages', auth, async (req, res) => {
 
   const messages = await prisma.message.findMany({
     where: { conversationId },
-    include: { sender: { select: userSelect } },
+    include: {
+      sender: { select: userSelect },
+      replyTo: { include: { sender: { select: userSelect } } },
+    },
     orderBy: { createdAt: 'asc' },
     take: 300,
   });
@@ -207,9 +210,18 @@ router.post('/conversations/:id/messages', auth, async (req, res) => {
     return res.status(400).json({ error: 'الرسالة طويلة جداً' });
   }
 
+  const replyToId = parseInt(req.body.replyToId) || null;
+  if (replyToId) {
+    const parent = await prisma.message.findFirst({ where: { id: replyToId, conversationId } });
+    if (!parent) return res.status(400).json({ error: 'الرسالة التي ترد عليها غير موجودة' });
+  }
+
   const message = await prisma.message.create({
-    data: { conversationId, senderId: req.userId, content, type },
-    include: { sender: { select: userSelect } },
+    data: { conversationId, senderId: req.userId, content, type, replyToId },
+    include: {
+      sender: { select: userSelect },
+      replyTo: { include: { sender: { select: userSelect } } },
+    },
   });
 
   await prisma.conversationMember.update({

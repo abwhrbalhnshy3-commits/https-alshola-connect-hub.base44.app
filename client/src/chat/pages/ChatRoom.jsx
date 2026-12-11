@@ -5,14 +5,18 @@ import {
   Bell,
   BellOff,
   CheckCheck,
+  Copy,
+  CornerUpLeft,
   MoreVertical,
   Paperclip,
   Phone,
+  Search,
   Send,
   Smile,
   Trash2,
   User,
   Video,
+  X,
 } from 'lucide-react';
 import api from '../../api';
 import { useAuth } from '../../context/AuthContext';
@@ -27,6 +31,23 @@ const EMOJIS = [
   '🌙', '🍰', '☕', '✅', '📷', '🎨', '💻', '🌊',
 ];
 
+function Highlight({ text, query }) {
+  if (!query) return text;
+  const index = text.toLowerCase().indexOf(query.toLowerCase());
+  if (index === -1) return text;
+  return (
+    <>
+      {text.slice(0, index)}
+      <mark className="bg-amber-200 dark:bg-amber-400/40 rounded px-0.5 text-inherit">
+        {text.slice(index, index + query.length)}
+      </mark>
+      {text.slice(index + query.length)}
+    </>
+  );
+}
+
+const quoteText = (message) => (message?.type === 'image' ? '📷 صورة' : message?.content || '');
+
 export default function ChatRoom() {
   const { id } = useParams();
   const navigate = useNavigate();
@@ -40,8 +61,12 @@ export default function ChatRoom() {
   const [sending, setSending] = useState(false);
   const [showEmoji, setShowEmoji] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [messageMenu, setMessageMenu] = useState(null);
+  const [actionMessage, setActionMessage] = useState(null);
+  const [replyTo, setReplyTo] = useState(null);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [query, setQuery] = useState('');
   const endRef = useRef(null);
+  const inputRef = useRef(null);
 
   const load = useCallback(async () => {
     try {
@@ -59,6 +84,9 @@ export default function ChatRoom() {
     setLoading(true);
     setMessages([]);
     setConversation(null);
+    setReplyTo(null);
+    setSearchOpen(false);
+    setQuery('');
     load();
     const timer = setInterval(load, 3000);
     return () => clearInterval(timer);
@@ -73,8 +101,9 @@ export default function ChatRoom() {
   }, [lastMessageId, id, refreshConversations]);
 
   useEffect(() => {
+    if (query) return;
     endRef.current?.scrollIntoView({ block: 'end' });
-  }, [messages.length, loading]);
+  }, [messages.length, loading, query]);
 
   const chatItem = conversations.find((c) => c.id === Number(id));
   const other = useMemo(
@@ -90,6 +119,12 @@ export default function ChatRoom() {
         : lastSeenText(other.lastSeen)
       : '';
 
+  const q = query.trim();
+  const visibleMessages = useMemo(
+    () => (q ? messages.filter((m) => m.type === 'text' && m.content.toLowerCase().includes(q.toLowerCase())) : messages),
+    [messages, q]
+  );
+
   const sendMessage = async (payload) => {
     const res = await api.post(`/chat/conversations/${id}/messages`, payload);
     setMessages((prev) => [...prev, res.data.message]);
@@ -99,13 +134,16 @@ export default function ChatRoom() {
   const handleSend = async () => {
     const content = text.trim();
     if (!content || sending) return;
+    const replyToId = replyTo?.id;
     setText('');
+    setReplyTo(null);
     setShowEmoji(false);
     setSending(true);
     try {
-      await sendMessage({ content });
+      await sendMessage({ content, replyToId });
     } finally {
       setSending(false);
+      inputRef.current?.focus();
     }
   };
 
@@ -116,7 +154,8 @@ export default function ChatRoom() {
     setSending(true);
     try {
       const dataUrl = await fileToDataUrl(file);
-      await sendMessage({ content: dataUrl, type: 'image' });
+      await sendMessage({ content: dataUrl, type: 'image', replyToId: replyTo?.id });
+      setReplyTo(null);
     } finally {
       setSending(false);
     }
@@ -126,8 +165,23 @@ export default function ChatRoom() {
     if (!window.confirm('حذف هذه الرسالة؟')) return;
     await api.delete(`/chat/messages/${messageId}`);
     setMessages((prev) => prev.filter((m) => m.id !== messageId));
-    setMessageMenu(null);
+    setActionMessage(null);
     refreshConversations();
+  };
+
+  const handleCopy = async (message) => {
+    try {
+      await navigator.clipboard.writeText(message.content);
+    } catch {
+      /* clipboard unavailable */
+    }
+    setActionMessage(null);
+  };
+
+  const startReply = (message) => {
+    setReplyTo(message);
+    setActionMessage(null);
+    inputRef.current?.focus();
   };
 
   const handleDeleteChat = async () => {
@@ -146,77 +200,100 @@ export default function ChatRoom() {
 
   return (
     <div className="h-[100dvh] flex flex-col bg-[#efeae2] dark:bg-[#0b141a]">
-      <header className="shrink-0 z-30 bg-gradient-to-l from-[#075E54] to-[#128C7E] dark:from-wa-panel2 dark:to-wa-panel2 text-white shadow-md">
-        <div className="flex items-center gap-1.5 px-1.5 py-2">
-          <button
-            onClick={() => navigate('/chats')}
-            className="p-1.5 rounded-full hover:bg-white/10"
-            aria-label="رجوع"
-          >
-            <ArrowRight className="w-5 h-5" />
-          </button>
-          <button
-            onClick={() => other && navigate(`/profile/${other.id}`)}
-            className="flex items-center gap-2 flex-1 min-w-0 text-right"
-          >
-            <Avatar
-              name={conversation?.isGroup ? conversation.name : other?.name}
-              emoji={conversation?.isGroup ? conversation.avatar : undefined}
-              online={!conversation?.isGroup && isOnline(other?.lastSeen)}
-              size="sm"
+      <header className="shrink-0 z-30 bg-gradient-to-l from-[#075E54] to-[#128C7E] dark:from-wa-panel2 dark:to-wa-panel2 text-white shadow-lg shadow-black/10">
+        {searchOpen ? (
+          <div className="flex items-center gap-2 px-2 py-2.5">
+            <button onClick={() => { setSearchOpen(false); setQuery(''); }} className="p-1.5 rounded-full hover:bg-white/10" aria-label="إغلاق البحث">
+              <ArrowRight className="w-5 h-5" />
+            </button>
+            <input
+              autoFocus
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="ابحث في هذه المحادثة"
+              className="flex-1 bg-white/15 rounded-full px-4 py-2 text-sm text-white placeholder-white/60 outline-none focus:bg-white/20"
             />
-            <span className="min-w-0">
-              <span className="block font-semibold text-[15px] truncate">
-                {conversation?.isGroup ? conversation.name : other?.name}
+            <span className="text-[11px] text-white/70 shrink-0 px-1">{q ? `${visibleMessages.length} نتيجة` : ''}</span>
+          </div>
+        ) : (
+          <div className="flex items-center gap-1.5 px-1.5 py-2">
+            <button
+              onClick={() => navigate('/chats')}
+              className="p-1.5 rounded-full hover:bg-white/10"
+              aria-label="رجوع"
+            >
+              <ArrowRight className="w-5 h-5" />
+            </button>
+            <button
+              onClick={() => other && navigate(`/profile/${other.id}`)}
+              className="flex items-center gap-2 flex-1 min-w-0 text-right"
+            >
+              <Avatar
+                name={conversation?.isGroup ? conversation.name : other?.name}
+                emoji={conversation?.isGroup ? conversation.avatar : undefined}
+                online={!conversation?.isGroup && isOnline(other?.lastSeen)}
+                size="sm"
+              />
+              <span className="min-w-0">
+                <span className="block font-semibold text-[15px] truncate">
+                  {conversation?.isGroup ? conversation.name : other?.name}
+                </span>
+                <span className="block text-[11px] text-white/70 truncate">{subtitle}</span>
               </span>
-              <span className="block text-[11px] text-white/70 truncate">{subtitle}</span>
-            </span>
-          </button>
+            </button>
 
-          {!conversation?.isGroup && other && (
-            <>
-              <button
-                onClick={() => navigate(`/call/${other.id}?type=video`)}
-                className="p-2 rounded-full hover:bg-white/10"
-                aria-label="مكالمة فيديو"
-              >
-                <Video className="w-5 h-5" />
-              </button>
-              <button
-                onClick={() => navigate(`/call/${other.id}?type=voice`)}
-                className="p-2 rounded-full hover:bg-white/10"
-                aria-label="مكالمة صوتية"
-              >
-                <Phone className="w-5 h-5" />
-              </button>
-            </>
-          )}
-          <button
-            onClick={() => setMenuOpen(true)}
-            className="p-2 rounded-full hover:bg-white/10"
-            aria-label="خيارات"
-          >
-            <MoreVertical className="w-5 h-5" />
-          </button>
-        </div>
+            <button
+              onClick={() => setSearchOpen(true)}
+              className="p-2 rounded-full hover:bg-white/10"
+              aria-label="بحث"
+            >
+              <Search className="w-5 h-5" />
+            </button>
+            {!conversation?.isGroup && other && (
+              <>
+                <button
+                  onClick={() => navigate(`/call/${other.id}?type=video`)}
+                  className="p-2 rounded-full hover:bg-white/10"
+                  aria-label="مكالمة فيديو"
+                >
+                  <Video className="w-5 h-5" />
+                </button>
+                <button
+                  onClick={() => navigate(`/call/${other.id}?type=voice`)}
+                  className="p-2 rounded-full hover:bg-white/10"
+                  aria-label="مكالمة صوتية"
+                >
+                  <Phone className="w-5 h-5" />
+                </button>
+              </>
+            )}
+            <button
+              onClick={() => setMenuOpen(true)}
+              className="p-2 rounded-full hover:bg-white/10"
+              aria-label="خيارات"
+            >
+              <MoreVertical className="w-5 h-5" />
+            </button>
+          </div>
+        )}
       </header>
 
       <div
         className={`chat-wallpaper flex-1 overflow-y-auto px-3 py-3 space-y-1 ${
           prefs.wallpaper ? `wallpaper-${prefs.wallpaper}` : ''
         }`}
-        onClick={() => setMessageMenu(null)}
+        onClick={() => setActionMessage(null)}
       >
-        {messages.length === 0 && (
+        {visibleMessages.length === 0 && (
           <div className="flex justify-center pt-10">
             <span className="bg-[#e1f3fb] dark:bg-wa-panel2 text-slate-500 dark:text-slate-400 text-xs px-3 py-1.5 rounded-lg">
-              لا توجد رسائل بعد — قل مرحباً 👋
+              {q ? 'لا توجد رسائل مطابقة' : 'لا توجد رسائل بعد — قل مرحباً 👋'}
             </span>
           </div>
         )}
 
-        {messages.map((message, index) => {
-          const previous = messages[index - 1];
+        {visibleMessages.map((message, index) => {
+          const previous = visibleMessages[index - 1];
           const showDate = !previous || dayLabel(previous.createdAt) !== dayLabel(message.createdAt);
           const mine = message.sender.id === user?.id;
           const read =
@@ -224,11 +301,12 @@ export default function ChatRoom() {
               ? new Date(message.createdAt) <= new Date(conversation.otherLastReadAt)
               : false;
           const isImage = message.type === 'image';
+          const isAction = actionMessage?.id === message.id;
 
           return (
             <div key={message.id}>
               {showDate && (
-                <div className="flex justify-center my-2">
+                <div className="flex justify-center my-2.5">
                   <span className="bg-[#e1f3fb] dark:bg-wa-panel2 text-slate-500 dark:text-slate-400 text-[11px] px-3 py-1 rounded-lg shadow-sm">
                     {dayLabel(message.createdAt)}
                   </span>
@@ -238,9 +316,9 @@ export default function ChatRoom() {
                 <div
                   onClick={(event) => {
                     event.stopPropagation();
-                    if (mine) setMessageMenu((prev) => (prev === message.id ? null : message.id));
+                    setActionMessage((prev) => (prev?.id === message.id ? null : message));
                   }}
-                  className={`relative max-w-[80%] rounded-2xl px-2.5 py-1.5 shadow-sm ${
+                  className={`relative max-w-[82%] rounded-2xl px-2.5 py-1.5 shadow-sm transition-transform active:scale-[0.99] ${
                     mine
                       ? 'bg-wa-bubble dark:bg-[#005c4b] rounded-bl-sm'
                       : 'bg-white dark:bg-wa-panel2 rounded-br-sm'
@@ -252,6 +330,23 @@ export default function ChatRoom() {
                     </p>
                   )}
 
+                  {message.replyTo && (
+                    <div
+                      className={`mb-1 rounded-lg border-r-[3px] px-2 py-1 ${
+                        mine
+                          ? 'border-white/70 bg-black/10'
+                          : 'border-[#128C7E] dark:border-wa-green bg-black/5 dark:bg-black/20'
+                      }`}
+                    >
+                      <p className={`text-[11px] font-bold ${mine ? 'text-white/90' : 'text-[#128C7E] dark:text-wa-green'}`}>
+                        {message.replyTo.sender?.name || 'رسالة'}
+                      </p>
+                      <p className={`text-[12px] truncate ${mine ? 'text-white/75' : 'text-slate-500 dark:text-slate-400'}`}>
+                        {quoteText(message.replyTo)}
+                      </p>
+                    </div>
+                  )}
+
                   {isImage ? (
                     <img
                       src={message.content}
@@ -260,7 +355,7 @@ export default function ChatRoom() {
                     />
                   ) : (
                     <p className="text-[14.5px] leading-relaxed whitespace-pre-wrap break-words text-slate-800 dark:text-wa-ink">
-                      {message.content}
+                      <Highlight text={message.content} query={q} />
                     </p>
                   )}
 
@@ -271,18 +366,46 @@ export default function ChatRoom() {
                     )}
                   </div>
 
-                  {messageMenu === message.id && mine && (
-                    <div className="absolute -top-10 left-0 z-20 flex overflow-hidden rounded-xl bg-white dark:bg-[#233138] shadow-lg">
+                  {isAction && (
+                    <div
+                      className={`absolute -top-11 z-20 flex overflow-hidden rounded-xl bg-white dark:bg-[#233138] shadow-lg ring-1 ring-black/5 ${
+                        mine ? 'left-0' : 'right-0'
+                      }`}
+                    >
                       <button
                         onClick={(event) => {
                           event.stopPropagation();
-                          handleDeleteMessage(message.id);
+                          startReply(message);
                         }}
-                        className="flex items-center gap-1 px-3 py-2 text-xs font-semibold text-rose-500"
+                        className="flex items-center gap-1 px-3 py-2 text-xs font-semibold text-slate-600 dark:text-wa-ink hover:bg-black/5"
                       >
-                        <Trash2 className="w-3.5 h-3.5" />
-                        حذف
+                        <CornerUpLeft className="w-3.5 h-3.5" />
+                        رد
                       </button>
+                      {!isImage && (
+                        <button
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            handleCopy(message);
+                          }}
+                          className="flex items-center gap-1 px-3 py-2 text-xs font-semibold text-slate-600 dark:text-wa-ink hover:bg-black/5"
+                        >
+                          <Copy className="w-3.5 h-3.5" />
+                          نسخ
+                        </button>
+                      )}
+                      {mine && (
+                        <button
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            handleDeleteMessage(message.id);
+                          }}
+                          className="flex items-center gap-1 px-3 py-2 text-xs font-semibold text-rose-500 hover:bg-rose-50"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          حذف
+                        </button>
+                      )}
                     </div>
                   )}
                 </div>
@@ -294,6 +417,24 @@ export default function ChatRoom() {
       </div>
 
       <div className="shrink-0 bg-[#f0f2f5] dark:bg-wa-panel2 border-t border-black/5 dark:border-white/5">
+        {replyTo && (
+          <div className="flex items-center gap-2 px-3 pt-2">
+            <CornerUpLeft className="w-4 h-4 text-wa-teal dark:text-wa-green shrink-0" />
+            <div className="flex-1 min-w-0 border-r-2 border-wa-teal dark:border-wa-green pr-2">
+              <p className="text-[11px] font-bold text-wa-teal dark:text-wa-green truncate">
+                الرد على {replyTo.sender?.name}
+              </p>
+              <p className="text-xs text-slate-500 dark:text-slate-400 truncate">{quoteText(replyTo)}</p>
+            </div>
+            <button
+              onClick={() => setReplyTo(null)}
+              className="p-1.5 rounded-full text-slate-500 hover:bg-black/5 dark:hover:bg-white/5"
+              aria-label="إلغاء الرد"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        )}
         {showEmoji && (
           <div className="grid grid-cols-8 gap-1 px-3 pt-2 pb-1 max-h-36 overflow-y-auto">
             {EMOJIS.map((emoji) => (
@@ -320,6 +461,7 @@ export default function ChatRoom() {
             <input type="file" accept="image/*" className="hidden" onChange={handleImage} />
           </label>
           <input
+            ref={inputRef}
             value={text}
             onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => {
@@ -328,7 +470,7 @@ export default function ChatRoom() {
                 handleSend();
               }
             }}
-            placeholder="اكتب رسالة"
+            placeholder={replyTo ? 'اكتب ردك' : 'اكتب رسالة'}
             className="flex-1 bg-white dark:bg-[#2a3942] rounded-full px-4 py-2.5 text-sm text-slate-800 dark:text-wa-ink placeholder-slate-400 outline-none"
           />
           <button
@@ -356,6 +498,16 @@ export default function ChatRoom() {
               <span className="text-sm font-medium">عرض الملف الشخصي</span>
             </button>
           )}
+          <button
+            onClick={() => {
+              setMenuOpen(false);
+              setSearchOpen(true);
+            }}
+            className="w-full flex items-center gap-3 px-3 py-3 rounded-xl hover:bg-black/5 dark:hover:bg-white/5 text-slate-700 dark:text-wa-ink"
+          >
+            <Search className="w-5 h-5" />
+            <span className="text-sm font-medium">بحث في المحادثة</span>
+          </button>
           <button
             onClick={() => {
               updateConversation(Number(id), { muted: !chatItem?.muted });
