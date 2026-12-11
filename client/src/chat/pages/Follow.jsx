@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Check, Loader2, UserPlus, Users } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { Check, ChevronLeft, Loader2, Smartphone, UserPlus, Users } from 'lucide-react';
 import api from '../../api';
 import { useToast } from '../../context/ToastContext';
 import Avatar from '../components/Avatar';
@@ -28,6 +29,7 @@ export default function Follow() {
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState(null);
   const { toast } = useToast();
+  const navigate = useNavigate();
 
   const load = useCallback(async () => {
     try {
@@ -104,6 +106,22 @@ export default function Follow() {
             <p className="text-xs text-slate-400">يتابع</p>
           </div>
         </div>
+
+        <button
+          onClick={() => navigate('/sync-contacts')}
+          className="mt-3 w-full flex items-center gap-3 bg-white dark:bg-wa-panel2 rounded-2xl shadow-sm px-4 py-3 text-right"
+        >
+          <span className="w-9 h-9 rounded-full bg-[#128C7E]/10 text-[#128C7E] dark:text-wa-green flex items-center justify-center shrink-0">
+            <Smartphone className="w-4 h-4" />
+          </span>
+          <span className="flex-1 min-w-0">
+            <span className="block text-sm font-semibold text-slate-800 dark:text-wa-ink">
+              اقتراحات من جهات اتصال هاتفك
+            </span>
+            <span className="block text-[11px] text-slate-400">زامن دفتر هاتفك واعثر على أصدقائك لمتابعتهم</span>
+          </span>
+          <ChevronLeft className="w-4 h-4 text-slate-400" />
+        </button>
 
         <div className="mt-3 bg-white dark:bg-wa-panel2 rounded-2xl shadow-sm p-1 flex gap-1">
           {TABS.map(({ key, label }) => (

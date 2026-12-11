@@ -11,6 +11,7 @@ const StatusViewer = lazy(() => import('./pages/StatusViewer'));
 const Calls = lazy(() => import('./pages/Calls'));
 const CallScreen = lazy(() => import('./pages/CallScreen'));
 const NewChat = lazy(() => import('./pages/NewChat'));
+const ContactsSync = lazy(() => import('./pages/ContactsSync'));
 const Follow = lazy(() => import('./pages/Follow'));
 const Settings = lazy(() => import('./pages/Settings'));
 const AccountSettings = lazy(() => import('./pages/settings/Account'));
@@ -47,6 +48,7 @@ export default function ChatApp() {
             <Route path="/calls" element={<Calls />} />
             <Route path="/call/:userId" element={<CallScreen />} />
             <Route path="/new-chat" element={<NewChat />} />
+            <Route path="/sync-contacts" element={<ContactsSync />} />
             <Route path="/follow" element={<Follow />} />
             <Route path="/settings" element={<Settings />} />
             <Route path="/settings/account" element={<AccountSettings />} />

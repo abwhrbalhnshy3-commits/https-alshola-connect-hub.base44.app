@@ -103,6 +103,43 @@ router.get('/me/follow', auth, async (req, res) => {
   });
 });
 
+// مزامنة جهات اتصال الهاتف: نبحث عن المستخدمين المسجلين بأرقام موجودة في دفتر هاتف المستخدم.
+function digitsOnly(value) {
+  return String(value || '').replace(/\D/g, '').replace(/^00/, '');
+}
+
+router.post('/contacts/sync', auth, async (req, res) => {
+  const raw = Array.isArray(req.body.phones) ? req.body.phones : [];
+  const phones = [...new Set(raw.map(digitsOnly).filter((p) => p.length >= 7))];
+  if (!phones.length) {
+    return res.json({ users: [], scanned: 0, matched: 0 });
+  }
+
+  const [candidates, followingRows] = await Promise.all([
+    prisma.user.findMany({
+      where: { phone: { not: null }, id: { not: req.userId } },
+      select: { id: true, name: true, username: true, avatar: true, bio: true, phone: true },
+    }),
+    prisma.follow.findMany({ where: { followerId: req.userId }, select: { followingId: true } }),
+  ]);
+  const followingIds = new Set(followingRows.map((row) => row.followingId));
+
+  // نقارن آخر 9 أرقام حتى يتطابق الرقم المحلي (07xxxxxxxx) مع المسجل (+9677xxxxxxxx).
+  const tail = (value) => value.slice(-9);
+  const matches = (contact, stored) =>
+    contact === stored ||
+    (contact.length >= 8 && stored.length >= 8 && tail(contact) === tail(stored));
+
+  const users = candidates
+    .filter((user) => {
+      const stored = digitsOnly(user.phone);
+      return stored && phones.some((contact) => matches(contact, stored));
+    })
+    .map((user) => ({ ...user, isFollowing: followingIds.has(user.id) }));
+
+  res.json({ users, scanned: phones.length, matched: users.length });
+});
+
 router.get('/:id', async (req, res) => {
   const user = await prisma.user.findUnique({
     where: { id: parseInt(req.params.id) },

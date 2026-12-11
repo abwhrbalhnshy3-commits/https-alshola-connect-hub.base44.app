@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowRight, Check, Search, Users } from 'lucide-react';
+import { ArrowRight, Check, Search, Smartphone, Users } from 'lucide-react';
 import { useChat } from '../ChatContext';
 import Avatar from '../components/Avatar';
 import { isOnline } from '../utils';
@@ -61,6 +61,13 @@ export default function NewChat() {
             <ArrowRight className="w-5 h-5" />
           </button>
           <h1 className="font-bold text-lg">محادثة جديدة</h1>
+          <button
+            onClick={() => navigate('/sync-contacts')}
+            className="mr-auto flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/15 hover:bg-white/25 text-xs font-semibold"
+          >
+            <Smartphone className="w-4 h-4" />
+            مزامنة جهات الاتصال
+          </button>
         </div>
       </header>
 
