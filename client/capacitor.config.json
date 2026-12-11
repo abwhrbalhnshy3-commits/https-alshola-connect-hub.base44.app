@@ -1,0 +1,8 @@
+{
+  "appId": "app.tawasul.chat",
+  "appName": "تواصل شات",
+  "webDir": "dist",
+  "android": {
+    "allowMixedContent": false
+  }
+}
