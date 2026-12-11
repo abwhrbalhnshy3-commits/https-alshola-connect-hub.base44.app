@@ -15,13 +15,104 @@ model User {
   password  String
   bio       String   @default("")
   avatar    String   @default("")
+  about     String   @default("متاح")
+  lastSeen  DateTime @default(now())
   createdAt DateTime @default(now())
 
-  posts     Post[]
-  likes     Like[]
-  comments  Comment[]
-  followers Follow[] @relation("following")
-  following Follow[] @relation("follower")
+  posts       Post[]
+  likes       Like[]
+  comments    Comment[]
+  followers   Follow[] @relation("following")
+  following   Follow[] @relation("follower")
+  memberships ConversationMember[]
+  messages    Message[]
+  statuses    Status[]
+  statusViews StatusView[]
+  callsMade   Call[] @relation("Caller")
+  callsGot    Call[] @relation("Callee")
+}
+
+model Conversation {
+  id        Int      @id @default(autoincrement())
+  isGroup   Boolean  @default(false)
+  name      String   @default("")
+  avatar    String   @default("")
+  createdAt DateTime @default(now())
+
+  members  ConversationMember[]
+  messages Message[]
+}
+
+model ConversationMember {
+  id             Int      @id @default(autoincrement())
+  conversationId Int
+  userId         Int
+  muted          Boolean  @default(false)
+  pinned         Boolean  @default(false)
+  archived       Boolean  @default(false)
+  lastReadAt     DateTime @default(now())
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([conversationId, userId])
+  @@index([userId])
+}
+
+model Message {
+  id             Int      @id @default(autoincrement())
+  conversationId Int
+  senderId       Int
+  content        String
+  type           String   @default("text")
+  createdAt      DateTime @default(now())
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  sender       User         @relation(fields: [senderId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId, createdAt])
+}
+
+model Status {
+  id         Int      @id @default(autoincrement())
+  userId     Int
+  content    String
+  type       String   @default("text")
+  background String   @default("#128C7E")
+  createdAt  DateTime @default(now())
+  expiresAt  DateTime
+
+  user  User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  views StatusView[]
+
+  @@index([userId])
+}
+
+model StatusView {
+  id       Int @id @default(autoincrement())
+  statusId Int
+  userId   Int
+
+  status Status @relation(fields: [statusId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([statusId, userId])
+}
+
+model Call {
+  id        Int      @id @default(autoincrement())
+  callerId  Int
+  calleeId  Int
+  type      String   @default("voice")
+  status    String   @default("answered")
+  duration  Int      @default(0)
+  createdAt DateTime @default(now())
+
+  caller User @relation("Caller", fields: [callerId], references: [id], onDelete: Cascade)
+  callee User @relation("Callee", fields: [calleeId], references: [id], onDelete: Cascade)
+
+  @@index([callerId])
+  @@index([calleeId])
 }
 
 model Post {

@@ -7,7 +7,7 @@ export default function BottomNav() {
   const { user } = useAuth();
 
   const items = [
-    { to: '/', icon: Home, label: 'الرئيسية', active: location.pathname === '/' },
+    { to: '/feed', icon: Home, label: 'الرئيسية', active: location.pathname === '/feed' },
     { to: '/search', icon: Search, label: 'بحث', active: location.pathname === '/search' },
     { to: `/profile/${user?.id}`, icon: User, label: 'حسابي', active: location.pathname.startsWith('/profile') },
   ];

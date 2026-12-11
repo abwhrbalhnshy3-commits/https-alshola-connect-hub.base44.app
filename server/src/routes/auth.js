@@ -15,6 +15,8 @@ function sanitize(user) {
     email: user.email,
     bio: user.bio,
     avatar: user.avatar,
+    about: user.about,
+    lastSeen: user.lastSeen,
   };
 }
 
@@ -73,7 +75,10 @@ router.post('/login', async (req, res) => {
 router.get('/me', auth, async (req, res) => {
   const user = await prisma.user.findUnique({
     where: { id: req.userId },
-    select: { id: true, name: true, username: true, email: true, bio: true, avatar: true },
+    select: {
+      id: true, name: true, username: true, email: true,
+      bio: true, avatar: true, about: true, lastSeen: true,
+    },
   });
   if (!user) return res.status(404).json({ error: 'المستخدم غير موجود' });
   res.json({ user });

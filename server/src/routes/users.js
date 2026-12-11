@@ -7,11 +7,20 @@ const prisma = new PrismaClient();
 
 // These specific routes must come before /:id to avoid conflicts
 router.put('/profile', auth, async (req, res) => {
-  const { name, bio, avatar } = req.body;
+  const { name, bio, avatar, about } = req.body;
+  const data = {};
+  if (name !== undefined) data.name = name;
+  if (bio !== undefined) data.bio = bio;
+  if (avatar !== undefined) data.avatar = avatar;
+  if (about !== undefined) data.about = about;
+
   const user = await prisma.user.update({
     where: { id: req.userId },
-    data: { name, bio, avatar },
-    select: { id: true, name: true, username: true, email: true, bio: true, avatar: true },
+    data,
+    select: {
+      id: true, name: true, username: true, email: true,
+      bio: true, avatar: true, about: true, lastSeen: true,
+    },
   });
   res.json({ user });
 });
