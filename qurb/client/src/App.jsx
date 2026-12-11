@@ -1,11 +1,15 @@
 import { Navigate, Route, Routes } from 'react-router-dom';
 import LogoMark from './components/LogoMark';
+import TabsLayout from './components/TabsLayout';
 import { useAuth } from './context/AuthContext';
 import Auth from './pages/Auth';
-import Chats from './pages/Chats';
 import ChatRoom from './pages/ChatRoom';
+import Chats from './pages/Chats';
+import Contacts from './pages/Contacts';
 import NewChat from './pages/NewChat';
-import Profile from './pages/Profile';
+import Settings from './pages/Settings';
+import Status from './pages/Status';
+import UserProfile from './pages/UserProfile';
 
 export default function App() {
   const { ready, token } = useAuth();
@@ -22,10 +26,15 @@ export default function App() {
           <Auth />
         ) : (
           <Routes>
-            <Route path="/" element={<Chats />} />
+            <Route element={<TabsLayout />}>
+              <Route path="/" element={<Chats />} />
+              <Route path="/status" element={<Status />} />
+              <Route path="/contacts" element={<Contacts />} />
+              <Route path="/settings" element={<Settings />} />
+            </Route>
             <Route path="/chat/:id" element={<ChatRoom />} />
+            <Route path="/user/:id" element={<UserProfile />} />
             <Route path="/new" element={<NewChat />} />
-            <Route path="/profile" element={<Profile />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         )}

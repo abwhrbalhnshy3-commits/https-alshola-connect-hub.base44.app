@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
-import { ArrowRight, Check, CheckCheck, Send } from 'lucide-react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { ArrowRight, Check, CheckCheck, Copy, Reply, Send, Trash2, X } from 'lucide-react';
 import Avatar from '../components/Avatar';
 import TypingDots from '../components/TypingDots';
 import { useAuth } from '../context/AuthContext';
@@ -18,16 +18,20 @@ export default function ChatRoom() {
   const [text, setText] = useState('');
   const [typing, setTyping] = useState(false);
   const [error, setError] = useState('');
+  const [replyTo, setReplyTo] = useState(null);
+  const [sheet, setSheet] = useState(null);
   const online = usePresence(socket);
   const onlineIds = new Set(online);
   const bottomRef = useRef(null);
   const typingTimer = useRef(null);
   const lastTypingSent = useRef(0);
+  const pressTimer = useRef(null);
 
   useEffect(() => {
     let alive = true;
     setMessages([]);
     setConversation(null);
+    setReplyTo(null);
 
     api(`/api/conversations/${conversationId}`, { token })
       .then((data) => alive && setConversation(data))
@@ -68,14 +72,21 @@ export default function ChatRoom() {
       setTyping(payload.typing);
     };
 
+    const onDeleted = (payload) => {
+      if (payload.conversationId !== conversationId) return;
+      setMessages((current) => current.filter((item) => item.id !== payload.messageId));
+    };
+
     socket.on('message:new', onMessage);
     socket.on('conversation:read', onRead);
     socket.on('typing', onTyping);
+    socket.on('message:deleted', onDeleted);
 
     return () => {
       socket.off('message:new', onMessage);
       socket.off('conversation:read', onRead);
       socket.off('typing', onTyping);
+      socket.off('message:deleted', onDeleted);
       socket.emit('typing', { conversationId, typing: false });
     };
   }, [socket, conversationId, user?.id, token]);
@@ -88,13 +99,15 @@ export default function ChatRoom() {
     const body = text.trim();
     if (!body) return;
 
+    const replyToId = replyTo?.id || null;
     setText('');
+    setReplyTo(null);
     setError('');
     clearTimeout(typingTimer.current);
     socket?.emit('typing', { conversationId, typing: false });
 
     if (socket?.connected) {
-      socket.emit('message:send', { conversationId, body }, (response) => {
+      socket.emit('message:send', { conversationId, body, replyToId }, (response) => {
         if (response?.error) {
           setError(response.error);
           return;
@@ -109,10 +122,33 @@ export default function ChatRoom() {
     }
 
     try {
-      const message = await api(`/api/conversations/${conversationId}/messages`, { method: 'POST', body: { body }, token });
+      const message = await api(`/api/conversations/${conversationId}/messages`, {
+        method: 'POST',
+        body: { body, replyToId },
+        token,
+      });
       setMessages((current) => (current.some((item) => item.id === message.id) ? current : [...current, message]));
     } catch (problem) {
       setError(problem.message);
+    }
+  };
+
+  const remove = async (message) => {
+    setSheet(null);
+    try {
+      await api(`/api/conversations/${conversationId}/messages/${message.id}`, { method: 'DELETE', token });
+      setMessages((current) => current.filter((item) => item.id !== message.id));
+    } catch (problem) {
+      setError(problem.message);
+    }
+  };
+
+  const copy = async (message) => {
+    setSheet(null);
+    try {
+      await navigator.clipboard.writeText(message.body);
+    } catch (problem) {
+      setError('تعذّر النسخ');
     }
   };
 
@@ -130,6 +166,13 @@ export default function ChatRoom() {
     typingTimer.current = setTimeout(() => socket.emit('typing', { conversationId, typing: false }), 2200);
   };
 
+  const startPress = (message) => {
+    clearTimeout(pressTimer.current);
+    pressTimer.current = setTimeout(() => setSheet(message), 450);
+  };
+
+  const stopPress = () => clearTimeout(pressTimer.current);
+
   const other = conversation?.user;
   const isOnline = other ? onlineIds.has(other.id) : false;
 
@@ -144,13 +187,15 @@ export default function ChatRoom() {
         >
           <ArrowRight size={20} />
         </button>
-        <Avatar user={other} size={40} online={isOnline} />
-        <div className="min-w-0 flex-1">
-          <p className="truncate font-bold leading-tight">{other?.name || '...'}</p>
-          <p className="mt-0.5 truncate text-[11px] text-slate-500">
-            {typing ? <span className="font-bold text-qurb">يكتب الآن...</span> : presenceText(other?.lastSeen, isOnline)}
-          </p>
-        </div>
+        <Link to={other ? `/user/${other.id}` : '/'} className="flex min-w-0 flex-1 items-center gap-3">
+          <Avatar user={other} size={40} online={isOnline} />
+          <div className="min-w-0 flex-1">
+            <p className="truncate font-bold leading-tight">{other?.name || '...'}</p>
+            <p className="mt-0.5 truncate text-[11px] text-slate-500">
+              {typing ? <span className="font-bold text-qurb">يكتب الآن...</span> : presenceText(other?.lastSeen, isOnline)}
+            </p>
+          </div>
+        </Link>
       </header>
 
       <div className="flex-1 space-y-1.5 overflow-y-auto px-3 py-4">
@@ -171,7 +216,26 @@ export default function ChatRoom() {
                 <p className="my-3 text-center text-[10px] text-slate-600">{timeShort(message.createdAt)}</p>
               )}
               <div className={`flex ${mine ? 'justify-end' : 'justify-start'}`}>
-                <div className={`max-w-[80%] ${mine ? 'bubble-out' : 'bubble-in'}`}>
+                <div
+                  onPointerDown={() => startPress(message)}
+                  onPointerUp={stopPress}
+                  onPointerLeave={stopPress}
+                  onContextMenu={(event) => {
+                    event.preventDefault();
+                    setSheet(message);
+                  }}
+                  className={`max-w-[80%] cursor-pointer select-none ${mine ? 'bubble-out' : 'bubble-in'}`}
+                >
+                  {message.replyTo && (
+                    <div
+                      className={`mb-1 rounded-xl border-r-2 px-2 py-1 text-[12px] ${
+                        mine ? 'border-ink-950/40 bg-ink-950/10 text-ink-950/80' : 'border-qurb bg-white/5 text-slate-300'
+                      }`}
+                    >
+                      <p className="font-bold">{message.replyTo.senderId === user.id ? 'أنت' : other?.name}</p>
+                      <p className="truncate">{message.replyTo.body}</p>
+                    </div>
+                  )}
                   <p className="whitespace-pre-wrap break-words">{message.body}</p>
                   <div className={`mt-1 flex items-center gap-1 ${mine ? 'justify-start text-ink-950/60' : 'justify-end text-slate-500'}`}>
                     <span className="text-[10px]">{timeShort(message.createdAt)}</span>
@@ -197,6 +261,19 @@ export default function ChatRoom() {
       {error && <p className="px-4 pb-1 text-center text-[12px] text-rose-300">{error}</p>}
 
       <div className="safe-bottom border-t border-white/5 bg-ink-900/95 px-3 pt-2.5 backdrop-blur">
+        {replyTo && (
+          <div className="mb-2 flex items-center gap-2 rounded-xl border-r-2 border-qurb bg-white/5 px-3 py-2">
+            <div className="min-w-0 flex-1">
+              <p className="text-[11px] font-bold text-qurb">
+                {replyTo.senderId === user.id ? 'الرد على نفسك' : `الرد على ${other?.name}`}
+              </p>
+              <p className="truncate text-[12px] text-slate-400">{replyTo.body}</p>
+            </div>
+            <button type="button" onClick={() => setReplyTo(null)} aria-label="إلغاء الرد" className="text-slate-400">
+              <X size={16} />
+            </button>
+          </div>
+        )}
         <div className="flex items-end gap-2">
           <textarea
             value={text}
@@ -222,6 +299,50 @@ export default function ChatRoom() {
           </button>
         </div>
       </div>
+
+      {sheet && (
+        <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/60 p-3 backdrop-blur-sm" onClick={() => setSheet(null)}>
+          <div className="card w-full max-w-[440px] overflow-hidden" onClick={(event) => event.stopPropagation()}>
+            <p className="truncate border-b border-white/5 px-4 py-3 text-[12px] text-slate-400">{sheet.body}</p>
+            <button
+              type="button"
+              onClick={() => {
+                setReplyTo(sheet);
+                setSheet(null);
+              }}
+              className="flex w-full items-center gap-3 px-4 py-3 text-right text-sm font-bold text-slate-200 transition hover:bg-white/5"
+            >
+              <Reply size={17} className="text-qurb" />
+              رد
+            </button>
+            <button
+              type="button"
+              onClick={() => copy(sheet)}
+              className="flex w-full items-center gap-3 px-4 py-3 text-right text-sm font-bold text-slate-200 transition hover:bg-white/5"
+            >
+              <Copy size={17} className="text-qurb" />
+              نسخ
+            </button>
+            {sheet.senderId === user.id && (
+              <button
+                type="button"
+                onClick={() => remove(sheet)}
+                className="flex w-full items-center gap-3 px-4 py-3 text-right text-sm font-bold text-rose-300 transition hover:bg-white/5"
+              >
+                <Trash2 size={17} />
+                حذف الرسالة
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setSheet(null)}
+              className="w-full border-t border-white/5 px-4 py-3 text-sm font-bold text-slate-400"
+            >
+              إلغاء
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

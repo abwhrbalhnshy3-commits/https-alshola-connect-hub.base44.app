@@ -11,7 +11,7 @@ const loadConversation = (id) =>
     where: { id },
     include: {
       members: { include: { user: true } },
-      messages: { orderBy: { createdAt: 'desc' }, take: 1 },
+      messages: { orderBy: { createdAt: 'desc' }, take: 1, include: { replyTo: true } },
     },
   });
 
@@ -104,6 +104,7 @@ router.get('/:id/messages', async (req, res) => {
     where: { conversationId: id, ...(before ? { id: { lt: before } } : {}) },
     orderBy: { id: 'desc' },
     take: 40,
+    include: { replyTo: true },
   });
 
   return res.json(messages.reverse().map(messageView));
@@ -119,8 +120,18 @@ router.post('/:id/messages', async (req, res) => {
     return res.status(404).json({ error: 'المحادثة غير موجودة' });
   }
 
+  const replyToId = req.body.replyToId ? Number(req.body.replyToId) : null;
+  let replyTarget = null;
+  if (replyToId) {
+    replyTarget = await prisma.message.findUnique({ where: { id: replyToId } });
+    if (!replyTarget || replyTarget.conversationId !== id) {
+      return res.status(400).json({ error: 'الرسالة المردود عليها غير متاحة' });
+    }
+  }
+
   const message = await prisma.message.create({
-    data: { conversationId: id, senderId: req.user.id, body },
+    data: { conversationId: id, senderId: req.user.id, body, replyToId: replyTarget ? replyTarget.id : null },
+    include: { replyTo: true },
   });
   await prisma.conversation.update({ where: { id }, data: { updatedAt: new Date() } });
 
@@ -141,15 +152,37 @@ router.post('/:id/read', async (req, res) => {
     where: { conversationId_userId: { conversationId: id, userId: req.user.id } },
     data: { lastReadAt: now },
   });
-  await prisma.message.updateMany({
-    where: { conversationId: id, senderId: { not: req.user.id }, readAt: null },
-    data: { readAt: now },
-  });
 
-  req.app.get('io')?.to(`conv:${id}`).emit('conversation:read', {
-    conversationId: id,
-    userId: req.user.id,
-    readAt: now,
+  if (req.user.readReceipts) {
+    await prisma.message.updateMany({
+      where: { conversationId: id, senderId: { not: req.user.id }, readAt: null },
+      data: { readAt: now },
+    });
+
+    req.app.get('io')?.to(`conv:${id}`).emit('conversation:read', {
+      conversationId: id,
+      userId: req.user.id,
+      readAt: now,
+    });
+  }
+
+  return res.json({ ok: true });
+});
+
+router.delete('/:id/messages/:messageId', async (req, res) => {
+  const conversationId = Number(req.params.id);
+  const message = await prisma.message.findUnique({ where: { id: Number(req.params.messageId) } });
+  if (!message || message.conversationId !== conversationId) {
+    return res.status(404).json({ error: 'الرسالة غير موجودة' });
+  }
+  if (message.senderId !== req.user.id) {
+    return res.status(403).json({ error: 'يمكنك حذف رسائلك فقط' });
+  }
+
+  await prisma.message.delete({ where: { id: message.id } });
+  req.app.get('io')?.to(`conv:${conversationId}`).emit('message:deleted', {
+    conversationId,
+    messageId: message.id,
   });
 
   return res.json({ ok: true });

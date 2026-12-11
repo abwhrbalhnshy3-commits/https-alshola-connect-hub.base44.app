@@ -2,10 +2,56 @@ const bcrypt = require('bcryptjs');
 const prisma = require('../src/lib/prisma');
 
 const PASSWORD = 'qurb1234';
+const DAY = 24 * 60 * 60 * 1000;
+
+async function ensureSocial() {
+  const follows = await prisma.follow.count();
+  const statuses = await prisma.status.count();
+
+  const people = {};
+  for (const username of ['qurb', 'sara', 'khaled', 'layan']) {
+    const user = await prisma.user.findUnique({ where: { username } });
+    if (user) people[username] = user;
+  }
+
+  if (!follows && Object.keys(people).length === 4) {
+    const pairs = [
+      ['qurb', 'sara'],
+      ['qurb', 'khaled'],
+      ['qurb', 'layan'],
+      ['sara', 'qurb'],
+      ['layan', 'qurb'],
+      ['khaled', 'sara'],
+    ];
+    for (const [a, b] of pairs) {
+      await prisma.follow.create({ data: { followerId: people[a].id, followingId: people[b].id } });
+    }
+  }
+
+  if (!statuses && Object.keys(people).length === 4) {
+    const now = Date.now();
+    const demo = [
+      ['sara', 'قهوة الصباح ☕', 20 * 60 * 1000],
+      ['khaled', 'على الطريق 🚗', 2 * 60 * 60 * 1000],
+    ];
+    for (const [username, body, ago] of demo) {
+      await prisma.status.create({
+        data: {
+          userId: people[username].id,
+          body,
+          color: people[username].color,
+          createdAt: new Date(now - ago),
+          expiresAt: new Date(now + DAY - ago),
+        },
+      });
+    }
+  }
+}
 
 async function main() {
   const existing = await prisma.user.findUnique({ where: { email: 'qurb@demo.app' } });
   if (existing) {
+    await ensureSocial();
     console.log('قُرب: البيانات التجريبية موجودة مسبقاً');
     return;
   }
@@ -77,6 +123,7 @@ async function main() {
     }
   }
 
+  await ensureSocial();
   console.log(`قُرب: تم إنشاء ${people.length} حسابات تجريبية، كلمة المرور ${PASSWORD}`);
 }
 

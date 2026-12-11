@@ -8,18 +8,63 @@ datasource db {
 }
 
 model User {
-  id        Int      @id @default(autoincrement())
-  name      String
-  username  String   @unique
-  email     String   @unique
-  password  String
-  about     String   @default("أنا أستخدم قُرب")
-  color     String   @default("#2DD4BF")
-  lastSeen  DateTime @default(now())
-  createdAt DateTime @default(now())
+  id           Int      @id @default(autoincrement())
+  name         String
+  username     String   @unique
+  email        String   @unique
+  password     String
+  about        String   @default("أنا أستخدم قُرب")
+  color        String   @default("#2DD4BF")
+  lastSeen     DateTime @default(now())
+  readReceipts Boolean  @default(true)
+  showLastSeen Boolean  @default(true)
+  createdAt    DateTime @default(now())
 
   memberships ConversationMember[]
   messages    Message[]
+  following   Follow[]             @relation("follower")
+  followers   Follow[]             @relation("following")
+  statuses    Status[]
+  statusViews StatusView[]
+}
+
+model Follow {
+  id          Int      @id @default(autoincrement())
+  followerId  Int
+  followingId Int
+  createdAt   DateTime @default(now())
+
+  follower  User @relation("follower", fields: [followerId], references: [id], onDelete: Cascade)
+  following User @relation("following", fields: [followingId], references: [id], onDelete: Cascade)
+
+  @@unique([followerId, followingId])
+  @@index([followingId])
+}
+
+model Status {
+  id        Int      @id @default(autoincrement())
+  userId    Int
+  body      String
+  color     String   @default("#2DD4BF")
+  createdAt DateTime @default(now())
+  expiresAt DateTime
+
+  user  User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  views StatusView[]
+
+  @@index([userId, createdAt])
+}
+
+model StatusView {
+  id        Int      @id @default(autoincrement())
+  statusId  Int
+  viewerId  Int
+  createdAt DateTime @default(now())
+
+  status Status @relation(fields: [statusId], references: [id], onDelete: Cascade)
+  viewer User   @relation(fields: [viewerId], references: [id], onDelete: Cascade)
+
+  @@unique([statusId, viewerId])
 }
 
 model Conversation {
@@ -51,9 +96,12 @@ model Message {
   body           String
   createdAt      DateTime  @default(now())
   readAt         DateTime?
+  replyToId      Int?
 
   conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
   sender       User         @relation(fields: [senderId], references: [id], onDelete: Cascade)
+  replyTo      Message?     @relation("MessageReply", fields: [replyToId], references: [id], onDelete: SetNull)
+  replies      Message[]    @relation("MessageReply")
 
   @@index([conversationId, createdAt])
 }

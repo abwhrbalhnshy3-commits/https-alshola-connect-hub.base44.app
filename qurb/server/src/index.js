@@ -6,6 +6,7 @@ const { Server } = require('socket.io');
 const authRoutes = require('./routes/auth');
 const userRoutes = require('./routes/users');
 const conversationRoutes = require('./routes/conversations');
+const statusRoutes = require('./routes/statuses');
 const { initRealtime } = require('./realtime');
 
 const app = express();
@@ -16,6 +17,7 @@ app.get('/api/health', (req, res) => res.json({ status: 'ok', app: 'qurb' }));
 app.use('/api/auth', authRoutes);
 app.use('/api/users', userRoutes);
 app.use('/api/conversations', conversationRoutes);
+app.use('/api/statuses', statusRoutes);
 
 app.use((err, req, res, next) => {
   console.error(err);

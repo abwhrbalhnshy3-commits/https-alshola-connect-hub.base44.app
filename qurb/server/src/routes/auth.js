@@ -53,7 +53,22 @@ router.post('/login', async (req, res) => {
   return res.json({ token: sign(user), user: publicUser(user) });
 });
 
-router.get('/me', auth, (req, res) => res.json({ user: publicUser(req.user) }));
+router.get('/me', auth, async (req, res) => {
+  const user = await prisma.user.findUnique({
+    where: { id: req.user.id },
+    include: { _count: { select: { followers: true, following: true } } },
+  });
+  return res.json({
+    user: {
+      ...publicUser(user),
+      lastSeen: user.lastSeen,
+      readReceipts: user.readReceipts,
+      showLastSeen: user.showLastSeen,
+      followersCount: user._count.followers,
+      followingCount: user._count.following,
+    },
+  });
+});
 
 router.patch('/me', auth, async (req, res) => {
   const data = {};
@@ -64,9 +79,24 @@ router.patch('/me', auth, async (req, res) => {
   }
   if (req.body.about !== undefined) data.about = clean(req.body.about).slice(0, 120);
   if (req.body.color !== undefined && /^#[0-9a-fA-F]{6}$/.test(req.body.color)) data.color = req.body.color;
+  if (req.body.readReceipts !== undefined) data.readReceipts = Boolean(req.body.readReceipts);
+  if (req.body.showLastSeen !== undefined) data.showLastSeen = Boolean(req.body.showLastSeen);
 
-  const user = await prisma.user.update({ where: { id: req.user.id }, data });
-  return res.json({ user: publicUser(user) });
+  const user = await prisma.user.update({
+    where: { id: req.user.id },
+    data,
+    include: { _count: { select: { followers: true, following: true } } },
+  });
+  return res.json({
+    user: {
+      ...publicUser(user),
+      lastSeen: user.lastSeen,
+      readReceipts: user.readReceipts,
+      showLastSeen: user.showLastSeen,
+      followersCount: user._count.followers,
+      followingCount: user._count.following,
+    },
+  });
 });
 
 module.exports = router;

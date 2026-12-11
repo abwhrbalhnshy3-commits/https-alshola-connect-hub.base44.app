@@ -57,8 +57,15 @@ function initRealtime(io) {
         });
         if (!member) return ack?.({ error: 'المحادثة غير متاحة' });
 
+        let replyToId = payload?.replyToId ? Number(payload.replyToId) : null;
+        if (replyToId) {
+          const target = await prisma.message.findUnique({ where: { id: replyToId } });
+          if (!target || target.conversationId !== conversationId) replyToId = null;
+        }
+
         const message = await prisma.message.create({
-          data: { conversationId, senderId: socket.userId, body },
+          data: { conversationId, senderId: socket.userId, body, replyToId },
+          include: { replyTo: true },
         });
         await prisma.conversation.update({ where: { id: conversationId }, data: { updatedAt: new Date() } });
 

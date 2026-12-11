@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { MessageSquarePlus, Search, UserRound } from 'lucide-react';
+import { MessageSquarePlus, Search } from 'lucide-react';
 import Avatar from '../components/Avatar';
 import LogoMark from '../components/LogoMark';
 import { useAuth } from '../context/AuthContext';
@@ -63,7 +63,7 @@ export default function Chats() {
     : conversations;
 
   return (
-    <div className="flex min-h-[100dvh] flex-col">
+    <div className="flex flex-1 flex-col">
       <header className="sticky top-0 z-10 border-b border-white/5 bg-ink-900/90 px-4 pb-3 pt-4 backdrop-blur">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2.5">
@@ -81,12 +81,8 @@ export default function Chats() {
             >
               <MessageSquarePlus size={18} />
             </Link>
-            <Link
-              to="/profile"
-              aria-label="ملفي"
-              className="grid h-10 w-10 place-items-center rounded-full border border-white/5 bg-ink-850 text-slate-300"
-            >
-              <UserRound size={18} />
+            <Link to="/settings" aria-label="الإعدادات" className="rounded-full ring-2 ring-transparent transition hover:ring-white/10">
+              <Avatar user={user} size={40} />
             </Link>
           </div>
         </div>
