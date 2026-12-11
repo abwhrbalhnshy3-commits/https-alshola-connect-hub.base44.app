@@ -64,6 +64,11 @@ export function AuthProvider({ children }) {
     [startSession]
   );
 
+  const loginWithGoogle = useCallback(
+    async (credential) => startSession(await api('/api/auth/google', { method: 'POST', body: { credential } })),
+    [startSession]
+  );
+
   const logout = useCallback(() => {
     localStorage.removeItem(TOKEN_KEY);
     setToken(null);
@@ -80,8 +85,8 @@ export function AuthProvider({ children }) {
   );
 
   const value = useMemo(
-    () => ({ token, user, ready, socket, login, register, logout, patchUser }),
-    [token, user, ready, socket, login, register, logout, patchUser]
+    () => ({ token, user, ready, socket, login, register, loginWithGoogle, logout, patchUser }),
+    [token, user, ready, socket, login, register, loginWithGoogle, logout, patchUser]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

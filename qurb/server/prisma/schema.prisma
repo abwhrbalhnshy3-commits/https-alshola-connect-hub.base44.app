@@ -11,8 +11,10 @@ model User {
   id           Int      @id @default(autoincrement())
   name         String
   username     String   @unique
-  email        String   @unique
-  password     String
+  email        String?  @unique
+  phone        String?  @unique
+  googleId     String?  @unique
+  password     String?
   about        String   @default("أنا أستخدم قُرب")
   color        String   @default("#2DD4BF")
   lastSeen     DateTime @default(now())
