@@ -1,15 +1,18 @@
+import { lazy, Suspense } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { ToastProvider } from './context/ToastContext';
 import Navbar from './components/Navbar';
 import BottomNav from './components/BottomNav';
-import Feed from './pages/Feed';
 import Login from './pages/Login';
-import Register from './pages/Register';
-import Profile from './pages/Profile';
-import Search from './pages/Search';
-import EditProfile from './pages/EditProfile';
-import ChatApp from './chat/ChatApp';
+
+// الصفحات الثقيلة تُحمّل عند فتحها فقط لبداية أسرع.
+const Feed = lazy(() => import('./pages/Feed'));
+const Register = lazy(() => import('./pages/Register'));
+const Profile = lazy(() => import('./pages/Profile'));
+const Search = lazy(() => import('./pages/Search'));
+const EditProfile = lazy(() => import('./pages/EditProfile'));
+const ChatApp = lazy(() => import('./chat/ChatApp'));
 
 function LoadingScreen() {
   return (
@@ -43,15 +46,17 @@ function AppShell() {
     <>
       {user && isSocial && <Navbar />}
       <main className={user && isSocial ? 'pb-20 min-h-screen' : 'min-h-screen'}>
-        <Routes>
-          <Route path="/login" element={user ? <Navigate to="/chats" replace /> : <Login />} />
-          <Route path="/register" element={user ? <Navigate to="/chats" replace /> : <Register />} />
-          <Route path="/feed" element={<ProtectedRoute><Feed /></ProtectedRoute>} />
-          <Route path="/search" element={<ProtectedRoute><Search /></ProtectedRoute>} />
-          <Route path="/edit-profile" element={<ProtectedRoute><EditProfile /></ProtectedRoute>} />
-          <Route path="/profile/:id" element={<ProtectedRoute><Profile /></ProtectedRoute>} />
-          <Route path="/*" element={<ProtectedRoute><ChatApp /></ProtectedRoute>} />
-        </Routes>
+        <Suspense fallback={<LoadingScreen />}>
+          <Routes>
+            <Route path="/login" element={user ? <Navigate to="/chats" replace /> : <Login />} />
+            <Route path="/register" element={user ? <Navigate to="/chats" replace /> : <Register />} />
+            <Route path="/feed" element={<ProtectedRoute><Feed /></ProtectedRoute>} />
+            <Route path="/search" element={<ProtectedRoute><Search /></ProtectedRoute>} />
+            <Route path="/edit-profile" element={<ProtectedRoute><EditProfile /></ProtectedRoute>} />
+            <Route path="/profile/:id" element={<ProtectedRoute><Profile /></ProtectedRoute>} />
+            <Route path="/*" element={<ProtectedRoute><ChatApp /></ProtectedRoute>} />
+          </Routes>
+        </Suspense>
       </main>
       {user && isSocial && <BottomNav />}
     </>

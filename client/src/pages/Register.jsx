@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
-import api from '../api';
+import api, { apiErrorMessage } from '../api';
 import { useAuth } from '../context/AuthContext';
 
 export default function Register() {
@@ -18,11 +18,16 @@ export default function Register() {
     setError('');
     setLoading(true);
     try {
-      const res = await api.post('/auth/register', { name, username, email, password });
+      const res = await api.post('/auth/register', {
+        name: name.trim(),
+        username: username.trim(),
+        email: email.trim(),
+        password,
+      });
       login(res.data.token, res.data.user);
       navigate('/chats');
     } catch (err) {
-      setError(err.response?.data?.error || 'حدث خطأ');
+      setError(apiErrorMessage(err));
     } finally {
       setLoading(false);
     }

@@ -16,7 +16,10 @@ export function AuthProvider({ children }) {
     api
       .get('/auth/me')
       .then((res) => setUser(res.data.user))
-      .catch(() => localStorage.removeItem('token'))
+      // لا نحذف الجلسة عند انقطاع الشبكة، فقط عندما يرفض الخادم الرمز.
+      .catch((err) => {
+        if (err?.response) localStorage.removeItem('token');
+      })
       .finally(() => setLoading(false));
   }, []);
 

@@ -88,7 +88,9 @@ export default function ChatRoom() {
     setSearchOpen(false);
     setQuery('');
     load();
-    const timer = setInterval(load, 3000);
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'visible') load();
+    }, 3000);
     return () => clearInterval(timer);
   }, [load]);
 

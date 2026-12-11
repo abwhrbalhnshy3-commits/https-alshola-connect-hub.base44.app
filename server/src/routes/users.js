@@ -56,6 +56,53 @@ router.get('/search/all', auth, async (req, res) => {
   res.json({ users });
 });
 
+// نظرة شاملة على شبكة المتابعة الخاصة بالمستخدم الحالي (متابعون / أتابع / اقتراحات)
+router.get('/me/follow', auth, async (req, res) => {
+  const me = req.userId;
+  const select = { id: true, name: true, username: true, avatar: true, bio: true };
+
+  const [followingRows, followerRows] = await Promise.all([
+    prisma.follow.findMany({
+      where: { followerId: me },
+      include: { following: { select } },
+      orderBy: { id: 'desc' },
+    }),
+    prisma.follow.findMany({
+      where: { followingId: me },
+      include: { follower: { select } },
+      orderBy: { id: 'desc' },
+    }),
+  ]);
+
+  const myFollowingIds = new Set(followingRows.map((row) => row.followingId));
+  const followerIds = new Set(followerRows.map((row) => row.followerId));
+
+  const following = followingRows.map((row) => ({
+    ...row.following,
+    isFollowing: true,
+    followsYou: followerIds.has(row.followingId),
+  }));
+
+  const followers = followerRows.map((row) => ({
+    ...row.follower,
+    isFollowing: myFollowingIds.has(row.followerId),
+    followsYou: true,
+  }));
+
+  const suggestions = await prisma.user.findMany({
+    where: { id: { notIn: [me, ...myFollowingIds] } },
+    select,
+    take: 10,
+  });
+
+  res.json({
+    following,
+    followers,
+    suggestions,
+    counts: { following: following.length, followers: followers.length },
+  });
+});
+
 router.get('/:id', async (req, res) => {
   const user = await prisma.user.findUnique({
     where: { id: parseInt(req.params.id) },
@@ -110,20 +157,44 @@ router.get('/:id/isFollowing', auth, async (req, res) => {
   res.json({ following: !!existing });
 });
 
-router.get('/:id/followers', async (req, res) => {
-  const follows = await prisma.follow.findMany({
-    where: { followingId: parseInt(req.params.id) },
-    include: { follower: { select: { id: true, name: true, username: true, avatar: true, bio: true } } },
+router.get('/:id/followers', auth, async (req, res) => {
+  const targetId = parseInt(req.params.id);
+  const [follows, mine] = await Promise.all([
+    prisma.follow.findMany({
+      where: { followingId: targetId },
+      include: { follower: { select: { id: true, name: true, username: true, avatar: true, bio: true } } },
+      orderBy: { id: 'desc' },
+    }),
+    prisma.follow.findMany({ where: { followerId: req.userId }, select: { followingId: true } }),
+  ]);
+  const myFollowingIds = new Set(mine.map((f) => f.followingId));
+  res.json({
+    users: follows.map((f) => ({
+      ...f.follower,
+      isFollowing: myFollowingIds.has(f.followerId),
+      followsYou: true,
+    })),
   });
-  res.json({ users: follows.map((f) => f.follower) });
 });
 
-router.get('/:id/following', async (req, res) => {
-  const follows = await prisma.follow.findMany({
-    where: { followerId: parseInt(req.params.id) },
-    include: { following: { select: { id: true, name: true, username: true, avatar: true, bio: true } } },
+router.get('/:id/following', auth, async (req, res) => {
+  const targetId = parseInt(req.params.id);
+  const [follows, followersOfMe] = await Promise.all([
+    prisma.follow.findMany({
+      where: { followerId: targetId },
+      include: { following: { select: { id: true, name: true, username: true, avatar: true, bio: true } } },
+      orderBy: { id: 'desc' },
+    }),
+    prisma.follow.findMany({ where: { followingId: req.userId }, select: { followerId: true } }),
+  ]);
+  const followerIds = new Set(followersOfMe.map((f) => f.followerId));
+  res.json({
+    users: follows.map((f) => ({
+      ...f.following,
+      isFollowing: true,
+      followsYou: followerIds.has(f.followingId),
+    })),
   });
-  res.json({ users: follows.map((f) => f.following) });
 });
 
 module.exports = router;

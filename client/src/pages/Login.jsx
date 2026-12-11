@@ -1,13 +1,16 @@
 import { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
-import api from '../api';
+import { Server } from 'lucide-react';
+import api, { apiErrorMessage } from '../api';
 import { useAuth } from '../context/AuthContext';
+import ServerSettings from '../components/ServerSettings';
 
 export default function Login() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [serverOpen, setServerOpen] = useState(false);
   const { login } = useAuth();
   const navigate = useNavigate();
 
@@ -16,11 +19,11 @@ export default function Login() {
     setError('');
     setLoading(true);
     try {
-      const res = await api.post('/auth/login', { email, password });
+      const res = await api.post('/auth/login', { email: email.trim(), password });
       login(res.data.token, res.data.user);
       navigate('/chats');
     } catch (err) {
-      setError(err.response?.data?.error || 'حدث خطأ');
+      setError(apiErrorMessage(err));
     } finally {
       setLoading(false);
     }
@@ -46,6 +49,7 @@ export default function Login() {
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="example@email.com"
+              autoComplete="email"
               className="w-full bg-slate-50 rounded-xl px-4 py-3 text-slate-800 placeholder-slate-400 outline-none border border-transparent focus:border-brand-400 transition-colors"
               required
             />
@@ -57,6 +61,7 @@ export default function Login() {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="••••••••"
+              autoComplete="current-password"
               className="w-full bg-slate-50 rounded-xl px-4 py-3 text-slate-800 placeholder-slate-400 outline-none border border-transparent focus:border-brand-400 transition-colors"
               required
             />
@@ -70,17 +75,23 @@ export default function Login() {
           </button>
         </form>
 
-        <div className="bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 mt-4 text-sm text-amber-700 text-center">
-          حساب تجريبي: demo@alshola.app / password123
-        </div>
-
         <p className="text-center text-slate-500 text-sm mt-6">
           ليس لديك حساب؟{' '}
           <Link to="/register" className="text-[#128C7E] font-semibold hover:underline">
             إنشاء حساب
           </Link>
         </p>
+
+        <button
+          onClick={() => setServerOpen(true)}
+          className="mx-auto mt-4 flex items-center gap-1.5 text-xs text-slate-400 hover:text-[#128C7E] transition-colors"
+        >
+          <Server className="w-3.5 h-3.5" />
+          إعدادات الخادم
+        </button>
       </div>
+
+      <ServerSettings open={serverOpen} onClose={() => setServerOpen(false)} />
     </div>
   );
 }

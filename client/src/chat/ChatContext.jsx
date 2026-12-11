@@ -76,8 +76,12 @@ export function ChatProvider({ children }) {
       if (active) setLoading(false);
     });
 
-    const conversationsTimer = setInterval(refreshConversations, 6000);
+    // لا نستطلع الخادم والتطبيق في الخلفية: يوفّر البطارية والبيانات على الجوال.
+    const conversationsTimer = setInterval(() => {
+      if (document.visibilityState === 'visible') refreshConversations();
+    }, 6000);
     const secondaryTimer = setInterval(() => {
+      if (document.visibilityState !== 'visible') return;
       refreshStatuses();
       refreshCalls();
     }, 20000);

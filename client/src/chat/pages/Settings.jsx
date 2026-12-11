@@ -12,6 +12,7 @@ import {
   Palette,
   Sparkles,
   User,
+  UserPlus,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
@@ -98,6 +99,7 @@ export default function Settings() {
             value={isStandalone ? 'مثبّت' : undefined}
             onClick={handleInstall}
           />
+          <SettingsItem icon={UserPlus} label="المتابعة" description="المتابعون، من تتابع، ورد المتابعة" onClick={() => navigate('/follow')} />
           <SettingsItem icon={Sparkles} label="المنصة الاجتماعية" description="المنشورات والأصدقاء" onClick={() => navigate('/feed')} />
           <SettingsItem icon={Info} label="حول تواصل شات" value="1.0.0" onClick={() => navigate('/settings/about')} />
         </SettingsGroup>
