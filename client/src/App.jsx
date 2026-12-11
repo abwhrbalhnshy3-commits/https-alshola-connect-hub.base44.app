@@ -4,6 +4,7 @@ import { AuthProvider, useAuth } from './context/AuthContext';
 import { ToastProvider } from './context/ToastContext';
 import Navbar from './components/Navbar';
 import BottomNav from './components/BottomNav';
+import OfflineBanner from './components/OfflineBanner';
 import Login from './pages/Login';
 
 // الصفحات الثقيلة تُحمّل عند فتحها فقط لبداية أسرع.
@@ -44,6 +45,7 @@ function AppShell() {
 
   return (
     <>
+      <OfflineBanner />
       {user && isSocial && <Navbar />}
       <main className={user && isSocial ? 'pb-20 min-h-screen' : 'min-h-screen'}>
         <Suspense fallback={<LoadingScreen />}>

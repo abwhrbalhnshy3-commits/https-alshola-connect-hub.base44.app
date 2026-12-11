@@ -12,6 +12,7 @@ model User {
   name      String
   username  String   @unique
   email     String   @unique
+  phone     String?  @unique
   password  String
   bio       String   @default("")
   avatar    String   @default("")

@@ -5,6 +5,7 @@ import {
   Bell,
   BellOff,
   CheckCheck,
+  Clock,
   Copy,
   CornerUpLeft,
   MoreVertical,
@@ -18,8 +19,10 @@ import {
   Video,
   X,
 } from 'lucide-react';
-import api from '../../api';
+import api, { apiErrorMessage, isNetworkError } from '../../api';
 import { useAuth } from '../../context/AuthContext';
+import { useToast } from '../../context/ToastContext';
+import { getOutbox, queueOutgoing, removeOutgoing } from '../../offline';
 import { useChat } from '../ChatContext';
 import Avatar from '../components/Avatar';
 import Sheet from '../components/Sheet';
@@ -53,9 +56,12 @@ export default function ChatRoom() {
   const navigate = useNavigate();
   const { user } = useAuth();
   const { conversations, refreshConversations, updateConversation, deleteConversation, prefs } = useChat();
+  const { toast } = useToast();
 
   const [conversation, setConversation] = useState(null);
   const [messages, setMessages] = useState([]);
+  // رسائل لم تُرسل بعد بسبب انقطاع الإنترنت (محفوظة على الجهاز).
+  const [pending, setPending] = useState([]);
   const [text, setText] = useState('');
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
@@ -68,8 +74,42 @@ export default function ChatRoom() {
   const endRef = useRef(null);
   const inputRef = useRef(null);
 
+  // تحديث الرسائل المعلّقة المعروضة من صندوق الصادر المحفوظ محلياً.
+  const refreshPending = useCallback(() => {
+    setPending(
+      getOutbox()
+        .filter((item) => item.conversationId === Number(id))
+        .map((item) => ({
+          id: item.clientId,
+          pending: true,
+          content: item.payload.content,
+          type: item.payload.type || 'text',
+          createdAt: item.createdAt,
+          sender: { id: user?.id, name: user?.name },
+          replyTo: item.replyPreview || null,
+        }))
+    );
+  }, [id, user]);
+
+  // إرسال الرسائل المعلّقة تلقائياً عند عودة الاتصال.
+  const flushOutbox = useCallback(async () => {
+    const queued = getOutbox().filter((item) => item.conversationId === Number(id));
+    if (!queued.length) return;
+    for (const item of queued) {
+      try {
+        await api.post(`/chat/conversations/${id}/messages`, item.payload);
+        removeOutgoing(item.clientId);
+      } catch (err) {
+        if (isNetworkError(err)) break; // ما زال بلا إنترنت — نُبقيها للمحاولة لاحقاً
+        removeOutgoing(item.clientId); // رفض الخادم الرسالة
+      }
+    }
+    refreshPending();
+  }, [id, refreshPending]);
+
   const load = useCallback(async () => {
     try {
+      if (navigator.onLine) await flushOutbox();
       const res = await api.get(`/chat/conversations/${id}/messages`);
       setConversation(res.data.conversation);
       setMessages(res.data.messages);
@@ -77,12 +117,14 @@ export default function ChatRoom() {
       /* keep last known state */
     } finally {
       setLoading(false);
+      refreshPending();
     }
-  }, [id]);
+  }, [id, flushOutbox, refreshPending]);
 
   useEffect(() => {
     setLoading(true);
     setMessages([]);
+    setPending([]);
     setConversation(null);
     setReplyTo(null);
     setSearchOpen(false);
@@ -122,15 +164,33 @@ export default function ChatRoom() {
       : '';
 
   const q = query.trim();
+  const allMessages = useMemo(() => [...messages, ...pending], [messages, pending]);
   const visibleMessages = useMemo(
-    () => (q ? messages.filter((m) => m.type === 'text' && m.content.toLowerCase().includes(q.toLowerCase())) : messages),
-    [messages, q]
+    () => (q ? allMessages.filter((m) => m.type === 'text' && m.content.toLowerCase().includes(q.toLowerCase())) : allMessages),
+    [allMessages, q]
   );
 
   const sendMessage = async (payload) => {
-    const res = await api.post(`/chat/conversations/${id}/messages`, payload);
-    setMessages((prev) => [...prev, res.data.message]);
-    refreshConversations();
+    try {
+      const res = await api.post(`/chat/conversations/${id}/messages`, payload);
+      setMessages((prev) => [...prev, res.data.message]);
+      refreshConversations();
+    } catch (err) {
+      if (!isNetworkError(err)) throw err;
+      // بلا إنترنت: نحفظ الرسالة على الجهاز وتُرسل تلقائياً عند عودة الاتصال.
+      const source = payload.replyToId ? messages.find((m) => m.id === payload.replyToId) : null;
+      const replyPreview = source
+        ? { id: source.id, type: source.type, content: source.type === 'image' ? '' : source.content, sender: { name: source.sender?.name } }
+        : null;
+      queueOutgoing({
+        clientId: `local-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        conversationId: Number(id),
+        payload,
+        createdAt: new Date().toISOString(),
+        replyPreview,
+      });
+      refreshPending();
+    }
   };
 
   const handleSend = async () => {
@@ -143,6 +203,9 @@ export default function ChatRoom() {
     setSending(true);
     try {
       await sendMessage({ content, replyToId });
+    } catch (err) {
+      toast(apiErrorMessage(err, 'تعذر إرسال الرسالة'), 'error');
+      setText(content);
     } finally {
       setSending(false);
       inputRef.current?.focus();
@@ -158,6 +221,8 @@ export default function ChatRoom() {
       const dataUrl = await fileToDataUrl(file);
       await sendMessage({ content: dataUrl, type: 'image', replyToId: replyTo?.id });
       setReplyTo(null);
+    } catch (err) {
+      toast(apiErrorMessage(err, 'تعذر إرسال الصورة'), 'error');
     } finally {
       setSending(false);
     }
@@ -363,9 +428,12 @@ export default function ChatRoom() {
 
                   <div className="flex items-center justify-end gap-1 mt-0.5">
                     <span className="text-[10px] text-slate-400">{formatTime(message.createdAt)}</span>
-                    {mine && (
-                      <CheckCheck className={`w-3.5 h-3.5 ${read ? 'text-sky-500' : 'text-slate-400'}`} />
-                    )}
+                    {mine &&
+                      (message.pending ? (
+                        <Clock className="w-3 h-3 text-slate-400" aria-label="بانتظار الاتصال" />
+                      ) : (
+                        <CheckCheck className={`w-3.5 h-3.5 ${read ? 'text-sky-500' : 'text-slate-400'}`} />
+                      ))}
                   </div>
 
                   {isAction && (
@@ -396,7 +464,7 @@ export default function ChatRoom() {
                           نسخ
                         </button>
                       )}
-                      {mine && (
+                      {mine && !message.pending && (
                         <button
                           onClick={(event) => {
                             event.stopPropagation();

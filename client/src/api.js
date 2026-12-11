@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { readCache, writeCache } from './offline';
 
 // الرابط الافتراضي: يُضبط وقت بناء التطبيق (VITE_API_URL)، وفي الويب يستخدم نفس الأصل.
 export const DEFAULT_API_URL = import.meta.env.VITE_API_URL || '/api';
@@ -50,5 +51,49 @@ api.interceptors.request.use((config) => {
   }
   return config;
 });
+
+// هل فشل الطلب بسبب انقطاع الشبكة (لا يوجد رد من الخادم)؟
+export function isNetworkError(err) {
+  return Boolean(err) && !err.response;
+}
+
+function cacheKey(config) {
+  const params = config.params ? JSON.stringify(config.params) : '';
+  return `${config.baseURL || ''}|${config.method || 'get'}|${config.url}|${params}`;
+}
+
+// حفظ بيانات كل طلب GET ناجح محلياً، وإرجاع آخر نسخة محفوظة عند انقطاع الإنترنت.
+api.interceptors.response.use(
+  (response) => {
+    const { config, data } = response;
+    if ((config?.method || 'get') === 'get' && response.status === 200) {
+      let snapshot = data;
+      // نكتفي بآخر 40 رسالة لكل محادثة حتى لا يمتلئ التخزين المحلي.
+      if (snapshot && Array.isArray(snapshot.messages) && snapshot.messages.length > 40) {
+        snapshot = { ...snapshot, messages: snapshot.messages.slice(-40) };
+      }
+      writeCache(cacheKey(config), snapshot);
+    }
+    return response;
+  },
+  (error) => {
+    const config = error?.config;
+    if (config && !error.response && (config.method || 'get') === 'get') {
+      const cached = readCache(cacheKey(config));
+      if (cached !== null) {
+        return Promise.resolve({
+          data: cached,
+          status: 200,
+          statusText: 'OK (offline)',
+          headers: {},
+          config,
+          request: {},
+          fromCache: true,
+        });
+      }
+    }
+    return Promise.reject(error);
+  }
+);
 
 export default api;
