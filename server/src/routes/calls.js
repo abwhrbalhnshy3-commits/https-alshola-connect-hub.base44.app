@@ -31,6 +31,20 @@ function shapeCall(call, userId) {
   };
 }
 
+// المكالمات متاحة فقط بين مستخدمين يتابع كل منهما الآخر.
+async function areMutualFollowers(a, b) {
+  const rows = await prisma.follow.findMany({
+    where: {
+      OR: [
+        { followerId: a, followingId: b },
+        { followerId: b, followingId: a },
+      ],
+    },
+    select: { followerId: true },
+  });
+  return rows.length === 2;
+}
+
 async function findCallForUser(id, userId) {
   const call = await prisma.call.findUnique({
     where: { id },
@@ -92,6 +106,26 @@ router.get('/incoming', auth, async (req, res) => {
   res.json({ call: call ? shapeCall(call, req.userId) : null });
 });
 
+// من يمكنني الاتصال به: المتابعون المتبادلون فقط.
+router.get('/contacts', auth, async (req, res) => {
+  const [following, followers] = await Promise.all([
+    prisma.follow.findMany({ where: { followerId: req.userId }, select: { followingId: true } }),
+    prisma.follow.findMany({ where: { followingId: req.userId }, select: { followerId: true } }),
+  ]);
+
+  const followingIds = new Set(following.map((row) => row.followingId));
+  const mutualIds = followers.map((row) => row.followerId).filter((id) => followingIds.has(id));
+  if (!mutualIds.length) return res.json({ contacts: [] });
+
+  const contacts = await prisma.user.findMany({
+    where: { id: { in: mutualIds } },
+    select: userSelect,
+    orderBy: { name: 'asc' },
+  });
+
+  res.json({ contacts });
+});
+
 router.post('/', auth, async (req, res) => {
   const calleeId = parseInt(req.body.calleeId);
   if (!calleeId || calleeId === req.userId) {
@@ -99,6 +133,12 @@ router.post('/', auth, async (req, res) => {
   }
   const callee = await prisma.user.findUnique({ where: { id: calleeId } });
   if (!callee) return res.status(404).json({ error: 'المستخدم غير موجود' });
+
+  if (!(await areMutualFollowers(req.userId, calleeId))) {
+    return res.status(403).json({
+      error: 'المكالمات متاحة فقط بين المستخدمين المتابعين لبعضهم البعض',
+    });
+  }
 
   // إن كانت هناك مكالمة قيد الرنين بالفعل نعيد استخدامها بدل تكرارها.
   const active = await prisma.call.findFirst({

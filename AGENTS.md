@@ -37,6 +37,9 @@ docker compose -f docker-compose.base44.yml up -d --build
 - Calls: `POST /api/calls` creates a `ringing` call; both peers poll `GET /api/calls/:id?since=<signalId>`
   and exchange `offer`/`answer`/`ice`/`end` rows in `CallSignal`. Calls left ringing for 60s are
   auto-marked `missed`. Media never touches the server (P2P); only signaling does.
+- Calls are allowed only between users who follow each other (mutual `Follow` rows): `POST /api/calls`
+  returns 403 otherwise, `GET /api/calls/contacts` lists the callable contacts, and the chat header
+  shows the call buttons only when `conversation.canCall` is true.
 - `User.showLastSeen` / `User.readReceipts` are enforced server-side (contacts list and
   `otherLastReadAt` in conversation messages).
 

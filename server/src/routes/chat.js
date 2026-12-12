@@ -202,6 +202,21 @@ router.get('/conversations/:id/messages', auth, async (req, res) => {
   // من أوقف علامات القراءة لا تُكشف قراءته للطرف الآخر.
   const showReadReceipts = otherMembership?.user?.readReceipts !== false;
 
+  // المكالمات متاحة فقط بين المتابعين المتبادلين.
+  let canCall = false;
+  if (!conversation.isGroup && otherMembership) {
+    const follows = await prisma.follow.findMany({
+      where: {
+        OR: [
+          { followerId: req.userId, followingId: otherMembership.userId },
+          { followerId: otherMembership.userId, followingId: req.userId },
+        ],
+      },
+      select: { followerId: true },
+    });
+    canCall = follows.length === 2;
+  }
+
   res.json({
     conversation: {
       id: conversation.id,
@@ -210,6 +225,7 @@ router.get('/conversations/:id/messages', auth, async (req, res) => {
       avatar: conversation.avatar,
       members: conversation.members.map((m) => hideLastSeen(m.user)),
       otherLastReadAt: showReadReceipts ? otherMembership?.lastReadAt || null : null,
+      canCall,
     },
     messages,
   });

@@ -433,7 +433,7 @@ export default function ChatRoom() {
             >
               <Search className="w-5 h-5" />
             </button>
-            {!conversation?.isGroup && other && (
+            {!conversation?.isGroup && other && conversation?.canCall && (
               <>
                 <button
                   onClick={() => navigate(`/call/${other.id}?type=video`)}

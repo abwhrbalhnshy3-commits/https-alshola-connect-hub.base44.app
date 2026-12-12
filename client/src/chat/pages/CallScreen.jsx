@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Mic, MicOff, PhoneOff, Video, VideoOff, Volume2, VolumeX } from 'lucide-react';
-import api from '../../api';
+import api, { apiErrorMessage } from '../../api';
 import { useChat } from '../ChatContext';
 import Avatar from '../components/Avatar';
 import { formatDuration } from '../utils';
@@ -35,6 +35,8 @@ export default function CallScreen() {
   const phaseRef = useRef(phase);
   const finishedRef = useRef(false);
   const queuedIceRef = useRef([]);
+  // إشارات وصلت قبل تجهيز الاتصال (انتظار إذن الميكروفون مثلاً) تُنفّذ بعد جاهزيته.
+  const pendingSignalsRef = useRef([]);
   const localVideoRef = useRef(null);
   const remoteVideoRef = useRef(null);
   const remoteAudioRef = useRef(null);
@@ -89,11 +91,14 @@ export default function CallScreen() {
 
   const handleSignal = useCallback(
     async (signal) => {
-      const pc = pcRef.current;
-      if (!pc) return;
-
       if (signal.kind === 'end') {
         finishLocal('انتهت المكالمة');
+        return;
+      }
+
+      const pc = pcRef.current;
+      if (!pc) {
+        pendingSignalsRef.current.push(signal);
         return;
       }
 
@@ -175,8 +180,8 @@ export default function CallScreen() {
           const res = await api.get(`/calls/${callIdRef.current}`);
           if (res.data?.call?.user) setPeer(res.data.call.user);
         }
-      } catch {
-        setNotice('تعذر بدء المكالمة — تحقق من الاتصال بالخادم');
+      } catch (err) {
+        setNotice(apiErrorMessage(err, 'تعذر بدء المكالمة — تحقق من الاتصال بالخادم'));
         setPhase('ended');
         return;
       }
@@ -213,6 +218,15 @@ export default function CallScreen() {
       attachHandlers(pc);
       stream.getTracks().forEach((track) => pc.addTrack(track, stream));
 
+      const flushPendingSignals = async () => {
+        const queued = pendingSignalsRef.current;
+        pendingSignalsRef.current = [];
+        for (const signal of queued) {
+          if (finishedRef.current) return;
+          await handleSignal(signal);
+        }
+      };
+
       if (isCallee) {
         try {
           await api.post(`/calls/${callIdRef.current}/answer`);
@@ -220,11 +234,13 @@ export default function CallScreen() {
           /* قد يكون المستلم قبل بالفعل */
         }
         setPhase('connecting');
+        await flushPendingSignals();
       } else {
         try {
           const offer = await pc.createOffer();
           await pc.setLocalDescription(offer);
           await sendSignal('offer', offer);
+          await flushPendingSignals();
         } catch {
           finishLocal('تعذر بدء المكالمة');
         }

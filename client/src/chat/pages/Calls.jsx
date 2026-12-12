@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowDownLeft, ArrowUpRight, Phone, PhoneCall, PhoneMissed, Video } from 'lucide-react';
+import { ArrowDownLeft, ArrowUpRight, Loader2, Phone, PhoneCall, PhoneMissed, UserPlus, Video } from 'lucide-react';
 import api, { apiErrorMessage } from '../../api';
 import { useToast } from '../../context/ToastContext';
 import { useChat } from '../ChatContext';
@@ -9,11 +9,27 @@ import Sheet from '../components/Sheet';
 import { formatChatTime, formatDuration } from '../utils';
 
 export default function Calls() {
-  const { calls, contacts, loading } = useChat();
+  const { calls, loading } = useChat();
   const [pickerOpen, setPickerOpen] = useState(false);
   const [starting, setStarting] = useState(false);
+  const [callContacts, setCallContacts] = useState([]);
+  const [contactsLoading, setContactsLoading] = useState(false);
   const navigate = useNavigate();
   const { toast } = useToast();
+
+  // المكالمات متاحة فقط بين المتابعين المتبادلين، لذا نجلب القائمة من الخادم.
+  const openPicker = async () => {
+    setPickerOpen(true);
+    setContactsLoading(true);
+    try {
+      const res = await api.get('/calls/contacts');
+      setCallContacts(res.data.contacts);
+    } catch {
+      setCallContacts([]);
+    } finally {
+      setContactsLoading(false);
+    }
+  };
 
   const startCall = async (userId, type) => {
     if (starting) return;
@@ -35,7 +51,7 @@ export default function Calls() {
         <div className="px-4 py-4 flex items-center justify-between">
           <h1 className="text-xl font-bold">المكالمات</h1>
           <button
-            onClick={() => setPickerOpen(true)}
+            onClick={openPicker}
             className="p-2 rounded-full hover:bg-white/10"
             aria-label="مكالمة جديدة"
           >
@@ -66,7 +82,7 @@ export default function Calls() {
           <p className="font-semibold text-slate-700 dark:text-wa-ink">لا توجد مكالمات بعد</p>
           <p className="text-sm text-slate-400 mt-1">ابدأ مكالمة صوتية أو فيديو مع أصدقائك</p>
           <button
-            onClick={() => setPickerOpen(true)}
+            onClick={openPicker}
             className="mt-5 bg-[#128C7E] text-white text-sm font-semibold px-5 py-2.5 rounded-full"
           >
             مكالمة جديدة
@@ -118,8 +134,38 @@ export default function Calls() {
       )}
 
       <Sheet open={pickerOpen} onClose={() => setPickerOpen(false)} title="مكالمة جديدة">
+        {contactsLoading && (
+          <div className="flex items-center justify-center py-10 text-slate-400">
+            <Loader2 className="w-5 h-5 animate-spin" />
+          </div>
+        )}
+
+        {!contactsLoading && callContacts.length === 0 && (
+          <div className="py-8 px-4 text-center">
+            <div className="w-14 h-14 rounded-full bg-[#e7f5ea] dark:bg-wa-green/10 flex items-center justify-center mx-auto mb-3">
+              <UserPlus className="w-6 h-6 text-[#128C7E] dark:text-wa-green" />
+            </div>
+            <p className="text-sm font-semibold text-slate-700 dark:text-wa-ink">
+              لا يوجد من يمكن الاتصال به
+            </p>
+            <p className="text-xs text-slate-400 mt-1 leading-5">
+              المكالمات الصوتية والفيديو متاحة فقط بين المستخدمين الذين يتابع كل منهم الآخر.
+            </p>
+            <button
+              onClick={() => {
+                setPickerOpen(false);
+                navigate('/follow');
+              }}
+              className="mt-4 bg-[#128C7E] text-white text-sm font-semibold px-5 py-2.5 rounded-full"
+            >
+              اختيار من أتابع
+            </button>
+          </div>
+        )}
+
+        {!contactsLoading && callContacts.length > 0 && (
         <div className="space-y-1 max-h-[55vh] overflow-y-auto">
-          {contacts.map((contact) => (
+          {callContacts.map((contact) => (
             <div key={contact.id} className="flex items-center gap-3 px-2 py-2 rounded-xl hover:bg-black/5 dark:hover:bg-white/5">
               <Avatar name={contact.name} size="sm" />
               <span className="flex-1 min-w-0">
@@ -145,6 +191,7 @@ export default function Calls() {
             </div>
           ))}
         </div>
+        )}
       </Sheet>
     </div>
   );
