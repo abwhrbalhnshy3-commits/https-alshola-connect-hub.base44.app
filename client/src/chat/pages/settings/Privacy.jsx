@@ -1,3 +1,5 @@
+import api from '../../../api';
+import { useAuth } from '../../../context/AuthContext';
 import { useChat } from '../../ChatContext';
 import { SettingsGroup, SettingsHeader, SettingsToggle } from '../../components/SettingsUI';
 
@@ -10,10 +12,25 @@ const DEFAULTS = {
 
 export default function PrivacySettings() {
   const { prefs, updatePrefs } = useChat();
-  const privacy = { ...DEFAULTS, ...(prefs.privacy || {}) };
+  const { user, updateUser } = useAuth();
 
-  const set = (key, value) => {
+  // آخر ظهور وعلامات القراءة تُحفظ على الخادم لتُطبَّق على بقية المستخدمين فعلياً.
+  const privacy = {
+    ...DEFAULTS,
+    ...(prefs.privacy || {}),
+    lastSeen: user?.showLastSeen !== false,
+    readReceipts: user?.readReceipts !== false,
+  };
+
+  const set = async (key, value) => {
     updatePrefs({ privacy: { ...privacy, [key]: value } });
+    if (key !== 'lastSeen' && key !== 'readReceipts') return;
+    try {
+      const res = await api.put('/users/profile', key === 'lastSeen' ? { showLastSeen: value } : { readReceipts: value });
+      updateUser({ ...user, ...res.data.user });
+    } catch {
+      /* يبقى الخيار محلياً حتى عودة الاتصال */
+    }
   };
 
   return (

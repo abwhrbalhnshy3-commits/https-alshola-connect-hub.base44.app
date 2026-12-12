@@ -13,6 +13,9 @@ router.put('/profile', auth, async (req, res) => {
   if (bio !== undefined) data.bio = bio;
   if (avatar !== undefined) data.avatar = avatar;
   if (about !== undefined) data.about = about;
+  // إعدادات الخصوصية تُحفظ على الخادم حتى تُطبَّق فعلياً على الآخرين.
+  if (typeof req.body.showLastSeen === 'boolean') data.showLastSeen = req.body.showLastSeen;
+  if (typeof req.body.readReceipts === 'boolean') data.readReceipts = req.body.readReceipts;
 
   const user = await prisma.user.update({
     where: { id: req.userId },
@@ -20,6 +23,7 @@ router.put('/profile', auth, async (req, res) => {
     select: {
       id: true, name: true, username: true, email: true,
       bio: true, avatar: true, about: true, lastSeen: true,
+      showLastSeen: true, readReceipts: true,
     },
   });
   res.json({ user });

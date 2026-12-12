@@ -4,6 +4,7 @@ const authRoutes = require('./routes/auth');
 const postRoutes = require('./routes/posts');
 const userRoutes = require('./routes/users');
 const chatRoutes = require('./routes/chat');
+const callRoutes = require('./routes/calls');
 
 const app = express();
 
@@ -16,6 +17,7 @@ app.use('/api/auth', authRoutes);
 app.use('/api/posts', postRoutes);
 app.use('/api/users', userRoutes);
 app.use('/api/chat', chatRoutes);
+app.use('/api/calls', callRoutes);
 
 app.use((err, req, res, next) => {
   console.error(err.stack);

@@ -101,7 +101,7 @@ export default function Settings() {
           />
           <SettingsItem icon={UserPlus} label="المتابعة" description="المتابعون، من تتابع، ورد المتابعة" onClick={() => navigate('/follow')} />
           <SettingsItem icon={Sparkles} label="المنصة الاجتماعية" description="المنشورات والأصدقاء" onClick={() => navigate('/feed')} />
-          <SettingsItem icon={Info} label="حول تواصل شات" value="1.0.0" onClick={() => navigate('/settings/about')} />
+          <SettingsItem icon={Info} label="حول تواصل شات" value="2.0.0" onClick={() => navigate('/settings/about')} />
         </SettingsGroup>
 
         <SettingsGroup>
@@ -111,7 +111,7 @@ export default function Settings() {
         <div className="flex flex-col items-center gap-1 py-4 text-center">
           <div className="flex items-center gap-1 text-[11px] text-slate-400">
             <Moon className="w-3 h-3" />
-            تواصل شات — الإصدار 1.0.0
+            تواصل شات — الإصدار 2.0.0
           </div>
           <p className="text-[10px] text-slate-300 dark:text-slate-600">صُنع بحب 💚</p>
         </div>

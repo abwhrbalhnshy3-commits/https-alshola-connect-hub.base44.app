@@ -14,6 +14,19 @@ const userSelect = {
   lastSeen: true,
 };
 
+// تفاعلات الرسائل تُرفق مع كل رسالة حتى تظهر فوراً لكل الأطراف.
+const messageInclude = {
+  sender: { select: userSelect },
+  replyTo: { include: { sender: { select: userSelect } } },
+  reactions: { select: { userId: true, emoji: true } },
+};
+
+// إخفاء آخر ظهور لمن أوقف خيار الخصوصية.
+function hideLastSeen(user) {
+  if (!user) return user;
+  return user.showLastSeen === false ? { ...user, lastSeen: null } : user;
+}
+
 async function getMembership(conversationId, userId) {
   return prisma.conversationMember.findUnique({
     where: { conversationId_userId: { conversationId, userId } },
@@ -45,10 +58,10 @@ function shapeConversation(membership, userId, unread) {
 router.get('/contacts', auth, async (req, res) => {
   const contacts = await prisma.user.findMany({
     where: { id: { not: req.userId } },
-    select: userSelect,
+    select: { ...userSelect, showLastSeen: true },
     orderBy: { name: 'asc' },
   });
-  res.json({ contacts });
+  res.json({ contacts: contacts.map(hideLastSeen) });
 });
 
 router.get('/conversations', auth, async (req, res) => {
@@ -168,15 +181,16 @@ router.get('/conversations/:id/messages', auth, async (req, res) => {
 
   const conversation = await prisma.conversation.findUnique({
     where: { id: conversationId },
-    include: { members: { include: { user: { select: userSelect } } } },
+    include: {
+      members: {
+        include: { user: { select: { ...userSelect, showLastSeen: true, readReceipts: true } } },
+      },
+    },
   });
 
   const messages = await prisma.message.findMany({
     where: { conversationId },
-    include: {
-      sender: { select: userSelect },
-      replyTo: { include: { sender: { select: userSelect } } },
-    },
+    include: messageInclude,
     orderBy: { createdAt: 'asc' },
     take: 300,
   });
@@ -185,14 +199,17 @@ router.get('/conversations/:id/messages', auth, async (req, res) => {
     ? null
     : conversation.members.find((m) => m.userId !== req.userId);
 
+  // من أوقف علامات القراءة لا تُكشف قراءته للطرف الآخر.
+  const showReadReceipts = otherMembership?.user?.readReceipts !== false;
+
   res.json({
     conversation: {
       id: conversation.id,
       isGroup: conversation.isGroup,
       name: conversation.name,
       avatar: conversation.avatar,
-      members: conversation.members.map((m) => m.user),
-      otherLastReadAt: otherMembership?.lastReadAt || null,
+      members: conversation.members.map((m) => hideLastSeen(m.user)),
+      otherLastReadAt: showReadReceipts ? otherMembership?.lastReadAt || null : null,
     },
     messages,
   });
@@ -204,7 +221,7 @@ router.post('/conversations/:id/messages', auth, async (req, res) => {
   if (!membership) return res.status(403).json({ error: 'ليس لديك وصول لهذه المحادثة' });
 
   const content = (req.body.content || '').trim();
-  const type = req.body.type === 'image' ? 'image' : 'text';
+  const type = ['image', 'audio'].includes(req.body.type) ? req.body.type : 'text';
   if (!content) return res.status(400).json({ error: 'لا يمكن إرسال رسالة فارغة' });
   if (type === 'text' && content.length > 4000) {
     return res.status(400).json({ error: 'الرسالة طويلة جداً' });
@@ -218,10 +235,7 @@ router.post('/conversations/:id/messages', auth, async (req, res) => {
 
   const message = await prisma.message.create({
     data: { conversationId, senderId: req.userId, content, type, replyToId },
-    include: {
-      sender: { select: userSelect },
-      replyTo: { include: { sender: { select: userSelect } } },
-    },
+    include: messageInclude,
   });
 
   await prisma.conversationMember.update({
@@ -243,6 +257,39 @@ router.delete('/messages/:id', auth, async (req, res) => {
   }
   await prisma.message.delete({ where: { id: message.id } });
   res.json({ success: true });
+});
+
+// تفاعل بإيموجي على رسالة (الضغط مرة أخرى على نفس الإيموجي يزيله).
+router.post('/messages/:id/reactions', auth, async (req, res) => {
+  const messageId = parseInt(req.params.id);
+  const emoji = String(req.body.emoji || '').slice(0, 8);
+  if (!emoji) return res.status(400).json({ error: 'اختر تفاعلاً' });
+
+  const message = await prisma.message.findUnique({ where: { id: messageId } });
+  if (!message) return res.status(404).json({ error: 'الرسالة غير موجودة' });
+
+  const membership = await getMembership(message.conversationId, req.userId);
+  if (!membership) return res.status(403).json({ error: 'ليس لديك وصول لهذه المحادثة' });
+
+  const existing = await prisma.reaction.findUnique({
+    where: { messageId_userId: { messageId, userId: req.userId } },
+  });
+
+  if (existing && existing.emoji === emoji) {
+    await prisma.reaction.delete({ where: { id: existing.id } });
+  } else {
+    await prisma.reaction.upsert({
+      where: { messageId_userId: { messageId, userId: req.userId } },
+      update: { emoji },
+      create: { messageId, userId: req.userId, emoji },
+    });
+  }
+
+  const reactions = await prisma.reaction.findMany({
+    where: { messageId },
+    select: { userId: true, emoji: true },
+  });
+  res.json({ reactions });
 });
 
 router.post('/conversations/:id/read', auth, async (req, res) => {
@@ -358,63 +405,6 @@ router.delete('/statuses/:id', auth, async (req, res) => {
   }
   await prisma.status.delete({ where: { id: status.id } });
   res.json({ success: true });
-});
-
-router.get('/calls', auth, async (req, res) => {
-  const calls = await prisma.call.findMany({
-    where: { OR: [{ callerId: req.userId }, { calleeId: req.userId }] },
-    include: {
-      caller: { select: userSelect },
-      callee: { select: userSelect },
-    },
-    orderBy: { createdAt: 'desc' },
-    take: 50,
-  });
-
-  res.json({
-    calls: calls.map((call) => {
-      const outgoing = call.callerId === req.userId;
-      return {
-        id: call.id,
-        type: call.type,
-        status: call.status,
-        duration: call.duration,
-        createdAt: call.createdAt,
-        outgoing,
-        user: outgoing ? call.callee : call.caller,
-      };
-    }),
-  });
-});
-
-router.delete('/calls/:id', auth, async (req, res) => {
-  const call = await prisma.call.findUnique({ where: { id: parseInt(req.params.id) } });
-  if (!call) return res.status(404).json({ error: 'المكالمة غير موجودة' });
-  if (call.callerId !== req.userId && call.calleeId !== req.userId) {
-    return res.status(403).json({ error: 'لا يمكنك حذف هذه المكالمة' });
-  }
-  await prisma.call.delete({ where: { id: call.id } });
-  res.json({ success: true });
-});
-
-router.post('/calls', auth, async (req, res) => {
-  const calleeId = parseInt(req.body.calleeId);
-  if (!calleeId || calleeId === req.userId) {
-    return res.status(400).json({ error: 'مستخدم غير صالح' });
-  }
-  const callee = await prisma.user.findUnique({ where: { id: calleeId } });
-  if (!callee) return res.status(404).json({ error: 'المستخدم غير موجود' });
-
-  const call = await prisma.call.create({
-    data: {
-      callerId: req.userId,
-      calleeId,
-      type: req.body.type === 'video' ? 'video' : 'voice',
-      status: req.body.status === 'missed' ? 'missed' : 'answered',
-      duration: Math.max(0, parseInt(req.body.duration) || 0),
-    },
-  });
-  res.json({ call });
 });
 
 module.exports = router;

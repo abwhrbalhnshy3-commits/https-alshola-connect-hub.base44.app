@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowDownLeft, ArrowUpRight, Phone, PhoneCall, PhoneMissed, Video } from 'lucide-react';
+import api, { apiErrorMessage } from '../../api';
+import { useToast } from '../../context/ToastContext';
 import { useChat } from '../ChatContext';
 import Avatar from '../components/Avatar';
 import Sheet from '../components/Sheet';
@@ -9,11 +11,22 @@ import { formatChatTime, formatDuration } from '../utils';
 export default function Calls() {
   const { calls, contacts, loading } = useChat();
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [starting, setStarting] = useState(false);
   const navigate = useNavigate();
+  const { toast } = useToast();
 
-  const startCall = (userId, type) => {
-    setPickerOpen(false);
-    navigate(`/call/${userId}?type=${type}`);
+  const startCall = async (userId, type) => {
+    if (starting) return;
+    setStarting(true);
+    try {
+      const res = await api.post('/calls', { calleeId: userId, type });
+      setPickerOpen(false);
+      navigate(`/call/${userId}?type=${type}&callId=${res.data.call.id}`);
+    } catch (err) {
+      toast(apiErrorMessage(err, 'تعذر بدء المكالمة'), 'error');
+    } finally {
+      setStarting(false);
+    }
   };
 
   return (
@@ -64,7 +77,7 @@ export default function Calls() {
       {!loading && calls.length > 0 && (
         <div className="bg-white dark:bg-wa-panel divide-y divide-black/5 dark:divide-white/5">
           {calls.map((call) => {
-            const missed = call.status === 'missed' && !call.outgoing;
+            const missed = ['missed', 'rejected'].includes(call.status) && !call.outgoing;
             const DirectionIcon = call.outgoing ? ArrowUpRight : ArrowDownLeft;
             return (
               <div

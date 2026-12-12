@@ -8,6 +8,7 @@ import {
   Clock,
   Copy,
   CornerUpLeft,
+  Mic,
   MoreVertical,
   Paperclip,
   Phone,
@@ -26,7 +27,7 @@ import { getOutbox, queueOutgoing, removeOutgoing } from '../../offline';
 import { useChat } from '../ChatContext';
 import Avatar from '../components/Avatar';
 import Sheet from '../components/Sheet';
-import { dayLabel, fileToDataUrl, formatTime, isOnline, lastSeenText } from '../utils';
+import { dayLabel, fileToDataUrl, formatDuration, formatTime, isOnline, lastSeenText } from '../utils';
 
 const EMOJIS = [
   '😀', '😂', '😍', '🥰', '😎', '🤔', '👍', '🙏',
@@ -49,7 +50,22 @@ function Highlight({ text, query }) {
   );
 }
 
-const quoteText = (message) => (message?.type === 'image' ? '📷 صورة' : message?.content || '');
+const QUICK_REACTIONS = ['❤️', '👍', '😂', '😮', '😢', '🙏'];
+
+const quoteText = (message) => {
+  if (message?.type === 'image') return '📷 صورة';
+  if (message?.type === 'audio') return '🎤 رسالة صوتية';
+  return message?.content || '';
+};
+
+// تجميع التفاعلات المتشابهة لعرضها كشرائح صغيرة.
+function summarizeReactions(reactions = []) {
+  const counts = new Map();
+  reactions.forEach((reaction) => {
+    counts.set(reaction.emoji, (counts.get(reaction.emoji) || 0) + 1);
+  });
+  return [...counts.entries()].map(([emoji, count]) => ({ emoji, count }));
+}
 
 export default function ChatRoom() {
   const { id } = useParams();
@@ -71,6 +87,14 @@ export default function ChatRoom() {
   const [replyTo, setReplyTo] = useState(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState('');
+  // تسجيل الرسائل الصوتية
+  const [recording, setRecording] = useState(false);
+  const [recordSeconds, setRecordSeconds] = useState(0);
+  const recorderRef = useRef(null);
+  const chunksRef = useRef([]);
+  const recordStreamRef = useRef(null);
+  const recordTimerRef = useRef(null);
+  const sendOnStopRef = useRef(true);
   const endRef = useRef(null);
   const inputRef = useRef(null);
 
@@ -228,6 +252,99 @@ export default function ChatRoom() {
     }
   };
 
+  const finishRecording = (send) => {
+    sendOnStopRef.current = send;
+    const recorder = recorderRef.current;
+    if (!recorder || recorder.state === 'inactive') return;
+    recorder.stop();
+  };
+
+  const startRecording = async () => {
+    if (recording || sending) return;
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+      toast('جهازك لا يدعم تسجيل الصوت', 'error');
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      recordStreamRef.current = stream;
+      const mimeType = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4'].find((candidate) =>
+        MediaRecorder.isTypeSupported?.(candidate)
+      );
+      const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
+      chunksRef.current = [];
+      recorder.ondataavailable = (event) => {
+        if (event.data?.size) chunksRef.current.push(event.data);
+      };
+      recorder.onstop = () => {
+        stream.getTracks().forEach((track) => track.stop());
+        recordStreamRef.current = null;
+        clearInterval(recordTimerRef.current);
+        setRecording(false);
+        setRecordSeconds(0);
+        const blob = new Blob(chunksRef.current, { type: recorder.mimeType || 'audio/webm' });
+        chunksRef.current = [];
+        if (!sendOnStopRef.current || blob.size < 600) return;
+        const reader = new FileReader();
+        reader.onload = async () => {
+          setSending(true);
+          try {
+            await sendMessage({ content: reader.result, type: 'audio', replyToId: replyTo?.id });
+            setReplyTo(null);
+          } catch (err) {
+            toast(apiErrorMessage(err, 'تعذر إرسال الرسالة الصوتية'), 'error');
+          } finally {
+            setSending(false);
+          }
+        };
+        reader.readAsDataURL(blob);
+      };
+      sendOnStopRef.current = true;
+      recorder.start();
+      recorderRef.current = recorder;
+      setRecording(true);
+      setRecordSeconds(0);
+      recordTimerRef.current = setInterval(() => {
+        setRecordSeconds((value) => {
+          if (value + 1 >= 60) {
+            finishRecording(true);
+            return 60;
+          }
+          return value + 1;
+        });
+      }, 1000);
+    } catch {
+      toast('لم نتمكن من الوصول إلى الميكروفون — اسمح بالوصول من إعدادات الجهاز', 'error');
+    }
+  };
+
+  useEffect(
+    () => () => {
+      clearInterval(recordTimerRef.current);
+      sendOnStopRef.current = false;
+      try {
+        if (recorderRef.current && recorderRef.current.state !== 'inactive') recorderRef.current.stop();
+      } catch {
+        /* ignore */
+      }
+      recordStreamRef.current?.getTracks().forEach((track) => track.stop());
+    },
+    []
+  );
+
+  const handleReact = async (message, emoji) => {
+    setActionMessage(null);
+    if (message.pending) return;
+    try {
+      const res = await api.post(`/chat/messages/${message.id}/reactions`, { emoji });
+      setMessages((prev) =>
+        prev.map((item) => (item.id === message.id ? { ...item, reactions: res.data.reactions } : item))
+      );
+    } catch {
+      toast('تعذر إضافة التفاعل', 'error');
+    }
+  };
+
   const handleDeleteMessage = async (messageId) => {
     if (!window.confirm('حذف هذه الرسالة؟')) return;
     await api.delete(`/chat/messages/${messageId}`);
@@ -368,6 +485,7 @@ export default function ChatRoom() {
               ? new Date(message.createdAt) <= new Date(conversation.otherLastReadAt)
               : false;
           const isImage = message.type === 'image';
+          const isAudio = message.type === 'audio';
           const isAction = actionMessage?.id === message.id;
 
           return (
@@ -420,6 +538,13 @@ export default function ChatRoom() {
                       alt="صورة"
                       className="rounded-xl max-h-72 w-auto max-w-full object-cover mb-1"
                     />
+                  ) : isAudio ? (
+                    <audio
+                      controls
+                      preload="metadata"
+                      src={message.content}
+                      className="w-[230px] max-w-full my-0.5"
+                    />
                   ) : (
                     <p className="text-[14.5px] leading-relaxed whitespace-pre-wrap break-words text-slate-800 dark:text-wa-ink">
                       <Highlight text={message.content} query={q} />
@@ -436,12 +561,44 @@ export default function ChatRoom() {
                       ))}
                   </div>
 
+                  {message.reactions?.length > 0 && (
+                    <div className="flex flex-wrap justify-end gap-0.5 mt-0.5">
+                      {summarizeReactions(message.reactions).map(({ emoji, count }) => (
+                        <span
+                          key={emoji}
+                          className="rounded-full bg-black/[0.06] dark:bg-white/10 px-1.5 py-[1px] text-[11px] leading-4"
+                        >
+                          {emoji}
+                          {count > 1 ? ` ${count}` : ''}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
                   {isAction && (
                     <div
-                      className={`absolute -top-11 z-20 flex overflow-hidden rounded-xl bg-white dark:bg-[#233138] shadow-lg ring-1 ring-black/5 ${
+                      className={`absolute -top-[86px] z-20 flex flex-col items-stretch gap-1 ${
                         mine ? 'left-0' : 'right-0'
                       }`}
                     >
+                      {!message.pending && (
+                        <div className="flex justify-center gap-0.5 rounded-xl bg-white dark:bg-[#233138] px-1.5 py-1 shadow-lg ring-1 ring-black/5">
+                          {QUICK_REACTIONS.map((emoji) => (
+                            <button
+                              key={emoji}
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                handleReact(message, emoji);
+                              }}
+                              className="text-lg leading-none px-1 py-0.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/10"
+                              aria-label={`تفاعل ${emoji}`}
+                            >
+                              {emoji}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                      <div className="flex overflow-hidden rounded-xl bg-white dark:bg-[#233138] shadow-lg ring-1 ring-black/5">
                       <button
                         onClick={(event) => {
                           event.stopPropagation();
@@ -476,6 +633,7 @@ export default function ChatRoom() {
                           حذف
                         </button>
                       )}
+                      </div>
                     </div>
                   )}
                 </div>
@@ -518,6 +676,29 @@ export default function ChatRoom() {
             ))}
           </div>
         )}
+        {recording ? (
+          <div className="flex items-center gap-3 px-3 py-3">
+            <button
+              onClick={() => finishRecording(false)}
+              className="w-10 h-10 rounded-full bg-black/5 dark:bg-white/10 text-rose-500 flex items-center justify-center"
+              aria-label="إلغاء التسجيل"
+            >
+              <X className="w-5 h-5" />
+            </button>
+            <span className="w-2.5 h-2.5 rounded-full bg-rose-500 animate-pulse" />
+            <span className="font-mono text-sm text-slate-700 dark:text-wa-ink">
+              {formatDuration(recordSeconds)}
+            </span>
+            <span className="text-xs text-slate-500 dark:text-slate-400">جارٍ تسجيل رسالة صوتية...</span>
+            <button
+              onClick={() => finishRecording(true)}
+              className="ms-auto w-11 h-11 rounded-full bg-wa-green text-white flex items-center justify-center active:scale-95 transition-transform"
+              aria-label="إرسال الرسالة الصوتية"
+            >
+              <Send className="w-5 h-5 -scale-x-100" />
+            </button>
+          </div>
+        ) : (
         <div className="flex items-end gap-1 px-2 py-2">
           <button
             onClick={() => setShowEmoji((v) => !v)}
@@ -543,15 +724,27 @@ export default function ChatRoom() {
             placeholder={replyTo ? 'اكتب ردك' : 'اكتب رسالة'}
             className="flex-1 bg-white dark:bg-[#2a3942] rounded-full px-4 py-2.5 text-sm text-slate-800 dark:text-wa-ink placeholder-slate-400 outline-none"
           />
-          <button
-            onClick={handleSend}
-            disabled={!text.trim() || sending}
-            className="w-11 h-11 rounded-full bg-wa-green disabled:opacity-40 text-white flex items-center justify-center active:scale-95 transition-transform"
-            aria-label="إرسال"
-          >
-            <Send className="w-5 h-5 -scale-x-100" />
-          </button>
+          {text.trim() ? (
+            <button
+              onClick={handleSend}
+              disabled={sending}
+              className="w-11 h-11 rounded-full bg-wa-green disabled:opacity-40 text-white flex items-center justify-center active:scale-95 transition-transform"
+              aria-label="إرسال"
+            >
+              <Send className="w-5 h-5 -scale-x-100" />
+            </button>
+          ) : (
+            <button
+              onClick={startRecording}
+              disabled={sending}
+              className="w-11 h-11 rounded-full bg-wa-green disabled:opacity-40 text-white flex items-center justify-center active:scale-95 transition-transform"
+              aria-label="تسجيل رسالة صوتية"
+            >
+              <Mic className="w-5 h-5" />
+            </button>
+          )}
         </div>
+        )}
       </div>
 
       <Sheet open={menuOpen} onClose={() => setMenuOpen(false)} title={conversation?.isGroup ? conversation.name : other?.name}>

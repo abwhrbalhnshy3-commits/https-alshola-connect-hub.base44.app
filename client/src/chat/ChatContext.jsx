@@ -19,6 +19,7 @@ export function ChatProvider({ children }) {
   const [contacts, setContacts] = useState([]);
   const [statuses, setStatuses] = useState([]);
   const [calls, setCalls] = useState([]);
+  const [incomingCall, setIncomingCall] = useState(null);
   const [loading, setLoading] = useState(true);
   const [installPrompt, setInstallPrompt] = useState(null);
   const [isStandalone, setIsStandalone] = useState(false);
@@ -57,12 +58,36 @@ export function ChatProvider({ children }) {
 
   const refreshCalls = useCallback(async () => {
     try {
-      const res = await api.get('/chat/calls');
+      const res = await api.get('/calls');
       setCalls(res.data.calls);
     } catch {
       /* ignore */
     }
   }, []);
+
+  // استطلاع المكالمات الواردة لعرض شاشة الرد في أي صفحة من التطبيق.
+  useEffect(() => {
+    if (!user) return undefined;
+    let active = true;
+
+    const checkIncoming = async () => {
+      if (document.visibilityState !== 'visible') return;
+      try {
+        const res = await api.get('/calls/incoming');
+        if (!active) return;
+        setIncomingCall(res.data.call || null);
+      } catch {
+        /* ignore */
+      }
+    };
+
+    checkIncoming();
+    const timer = setInterval(checkIncoming, 4000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [user]);
 
   useEffect(() => {
     if (!user) {
@@ -218,6 +243,8 @@ export function ChatProvider({ children }) {
     contacts,
     statuses,
     calls,
+    incomingCall,
+    clearIncomingCall: () => setIncomingCall(null),
     loading,
     unread,
     refreshConversations,

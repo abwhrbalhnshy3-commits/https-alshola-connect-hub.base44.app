@@ -18,6 +18,8 @@ function sanitize(user) {
     avatar: user.avatar,
     about: user.about,
     lastSeen: user.lastSeen,
+    showLastSeen: user.showLastSeen,
+    readReceipts: user.readReceipts,
   };
 }
 
@@ -105,6 +107,7 @@ router.get('/me', auth, async (req, res) => {
     select: {
       id: true, name: true, username: true, email: true, phone: true,
       bio: true, avatar: true, about: true, lastSeen: true,
+      showLastSeen: true, readReceipts: true,
     },
   });
   if (!user) return res.status(404).json({ error: 'المستخدم غير موجود' });

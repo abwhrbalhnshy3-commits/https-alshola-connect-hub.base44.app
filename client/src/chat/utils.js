@@ -86,6 +86,7 @@ export function formatDuration(totalSeconds) {
 export function previewText(message) {
   if (!message) return 'ابدأ المحادثة الآن';
   if (message.type === 'image') return '📷 صورة';
+  if (message.type === 'audio') return '🎤 رسالة صوتية';
   return message.content;
 }
 

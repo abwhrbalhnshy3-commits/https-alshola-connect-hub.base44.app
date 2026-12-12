@@ -19,10 +19,14 @@ model User {
   about     String   @default("متاح")
   lastSeen  DateTime @default(now())
   createdAt DateTime @default(now())
+  // خصوصية: إخفاء آخر ظهور ومنع علامات القراءة
+  showLastSeen Boolean @default(true)
+  readReceipts Boolean @default(true)
 
   posts       Post[]
   likes       Like[]
   comments    Comment[]
+  reactions   Reaction[]
   followers   Follow[] @relation("following")
   following   Follow[] @relation("follower")
   memberships ConversationMember[]
@@ -73,8 +77,23 @@ model Message {
   sender       User         @relation(fields: [senderId], references: [id], onDelete: Cascade)
   replyTo      Message?     @relation("MessageReplies", fields: [replyToId], references: [id], onDelete: SetNull)
   replies      Message[]    @relation("MessageReplies")
+  reactions    Reaction[]
 
   @@index([conversationId, createdAt])
+}
+
+model Reaction {
+  id        Int      @id @default(autoincrement())
+  messageId Int
+  userId    Int
+  emoji     String
+  createdAt DateTime @default(now())
+
+  message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([messageId, userId])
+  @@index([messageId])
 }
 
 model Status {
@@ -104,19 +123,38 @@ model StatusView {
 }
 
 model Call {
-  id        Int      @id @default(autoincrement())
-  callerId  Int
-  calleeId  Int
-  type      String   @default("voice")
-  status    String   @default("answered")
-  duration  Int      @default(0)
-  createdAt DateTime @default(now())
+  id         Int       @id @default(autoincrement())
+  callerId   Int
+  calleeId   Int
+  type       String    @default("voice")
+  // ringing | answered | missed | rejected
+  status     String    @default("ringing")
+  duration   Int       @default(0)
+  createdAt  DateTime  @default(now())
+  answeredAt DateTime?
+  endedAt    DateTime?
 
-  caller User @relation("Caller", fields: [callerId], references: [id], onDelete: Cascade)
-  callee User @relation("Callee", fields: [calleeId], references: [id], onDelete: Cascade)
+  caller  User         @relation("Caller", fields: [callerId], references: [id], onDelete: Cascade)
+  callee  User         @relation("Callee", fields: [calleeId], references: [id], onDelete: Cascade)
+  signals CallSignal[]
 
   @@index([callerId])
   @@index([calleeId])
+  @@index([calleeId, status])
+}
+
+// إشارات WebRTC (عرض/إجابة/مرشحات الاتصال/إنهاء) تُتبادَل بين طرفي المكالمة.
+model CallSignal {
+  id         Int      @id @default(autoincrement())
+  callId     Int
+  fromUserId Int
+  kind       String
+  payload    String   @db.Text
+  createdAt  DateTime @default(now())
+
+  call Call @relation(fields: [callId], references: [id], onDelete: Cascade)
+
+  @@index([callId, id])
 }
 
 model Post {

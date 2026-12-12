@@ -18,7 +18,7 @@ export default function About() {
       <div className="flex flex-col items-center py-8 px-6 text-center">
         <img src="/icons/icon-192.png" alt="تواصل شات" className="w-24 h-24 rounded-3xl shadow-lg" />
         <h2 className="mt-4 text-2xl font-bold text-slate-800 dark:text-wa-ink">تواصل شات</h2>
-        <p className="text-xs text-slate-400 mt-1">الإصدار 1.0.0</p>
+        <p className="text-xs text-slate-400 mt-1">الإصدار 2.0.0</p>
         <p className="text-sm text-slate-500 dark:text-slate-400 mt-4 leading-relaxed max-w-xs">
           تطبيق محادثات عربي سريع وآمن، يجمع الرسائل والحالات والمكالمات في مكان واحد — ويمكن تثبيته على جوالك
           كتطبيق مستقل.

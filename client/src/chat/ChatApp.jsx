@@ -2,6 +2,7 @@ import { lazy, Suspense } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { ChatProvider } from './ChatContext';
 import BottomTabs from './components/BottomTabs';
+import IncomingCall from './components/IncomingCall';
 
 // تحميل الصفحات عند الحاجة فقط يقلّل حجم البداية ويسرّع فتح التطبيق على الأجهزة الضعيفة.
 const Chats = lazy(() => import('./pages/Chats'));
@@ -62,6 +63,7 @@ export default function ChatApp() {
           </Routes>
         </Suspense>
         {TAB_ROUTES.includes(location.pathname) && <BottomTabs />}
+        <IncomingCall />
       </div>
     </ChatProvider>
   );
