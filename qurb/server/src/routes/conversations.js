@@ -81,7 +81,16 @@ router.post('/', async (req, res) => {
   }
 
   const full = await loadConversation(conversation.id);
-  return res.json(await conversationView(full, req.user.id));
+  const view = await conversationView(full, req.user.id);
+
+  const io = req.app.get('io');
+  if (io) {
+    io.in(`user:${req.user.id}`).socketsJoin(`conv:${conversation.id}`);
+    io.in(`user:${otherId}`).socketsJoin(`conv:${conversation.id}`);
+    io.to(`user:${otherId}`).emit('conversation:new', { conversationId: conversation.id });
+  }
+
+  return res.json(view);
 });
 
 router.get('/:id', async (req, res) => {
@@ -164,6 +173,24 @@ router.post('/:id/read', async (req, res) => {
       userId: req.user.id,
       readAt: now,
     });
+  }
+
+  return res.json({ ok: true });
+});
+
+router.delete('/:id', async (req, res) => {
+  const id = Number(req.params.id);
+  const conversation = await loadConversation(id);
+  if (!conversation || !isMember(conversation, req.user.id)) {
+    return res.status(404).json({ error: 'المحادثة غير موجودة' });
+  }
+
+  await prisma.conversation.delete({ where: { id } });
+
+  const io = req.app.get('io');
+  if (io) {
+    io.to(`conv:${id}`).emit('conversation:deleted', { conversationId: id });
+    io.in(`conv:${id}`).socketsLeave(`conv:${id}`);
   }
 
   return res.json({ ok: true });

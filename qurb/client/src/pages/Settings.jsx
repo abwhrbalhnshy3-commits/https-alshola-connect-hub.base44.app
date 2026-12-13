@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { Bell, Lock, LogOut, Save, Server } from 'lucide-react';
+import { Bell, KeyRound, Lock, LogOut, Save, Server } from 'lucide-react';
 import Avatar from '../components/Avatar';
 import { useAuth } from '../context/AuthContext';
+import { api } from '../lib/api';
 import { getServerUrl, isNative, saveServerUrl } from '../lib/config';
 
 const COLORS = ['#2DD4BF', '#60A5FA', '#F472B6', '#FBBF24', '#A78BFA', '#34D399', '#FB7185', '#38BDF8'];
@@ -26,12 +27,14 @@ function Toggle({ checked, onChange, disabled }) {
 }
 
 export default function Settings() {
-  const { user, patchUser, logout } = useAuth();
+  const { user, token, patchUser, logout } = useAuth();
   const [form, setForm] = useState({ name: user?.name || '', about: user?.about || '', color: user?.color || COLORS[0] });
   const [server, setServer] = useState(getServerUrl());
   const [notify, setNotify] = useState(localStorage.getItem('qurb.notify') === '1');
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('');
+  const [pass, setPass] = useState({ current: '', next: '', confirm: '' });
+  const [passBusy, setPassBusy] = useState(false);
 
   const save = async () => {
     setBusy(true);
@@ -43,6 +46,33 @@ export default function Settings() {
       setStatus(error.message);
     } finally {
       setBusy(false);
+    }
+  };
+
+  const changePassword = async () => {
+    if (pass.next.length < 6) {
+      setStatus('كلمة المرور الجديدة 6 أحرف على الأقل');
+      return;
+    }
+    if (pass.next !== pass.confirm) {
+      setStatus('كلمتا المرور غير متطابقتين');
+      return;
+    }
+
+    setPassBusy(true);
+    setStatus('');
+    try {
+      await api('/api/auth/password', {
+        method: 'POST',
+        body: { currentPassword: pass.current, newPassword: pass.next },
+        token,
+      });
+      setPass({ current: '', next: '', confirm: '' });
+      setStatus('تم تحديث كلمة المرور');
+    } catch (error) {
+      setStatus(error.message);
+    } finally {
+      setPassBusy(false);
     }
   };
 
@@ -128,6 +158,79 @@ export default function Settings() {
         </section>
 
         <section className="card divide-y divide-white/5">
+          <div className="px-4 pt-4 pb-2 text-[12px] font-bold text-slate-400">معلومات الحساب</div>
+          <div className="flex items-center justify-between gap-3 px-4 py-3">
+            <p className="text-sm font-bold">اسم المستخدم</p>
+            <p className="truncate text-[13px] text-slate-400" dir="ltr">
+              @{user?.username}
+            </p>
+          </div>
+          {user?.phone && (
+            <div className="flex items-center justify-between gap-3 px-4 py-3">
+              <p className="text-sm font-bold">رقم الهاتف</p>
+              <p className="text-[13px] tabular-nums text-slate-400" dir="ltr">
+                +{user.phone}
+              </p>
+            </div>
+          )}
+          {user?.email && (
+            <div className="flex items-center justify-between gap-3 px-4 py-3">
+              <p className="text-sm font-bold">البريد الإلكتروني</p>
+              <p className="truncate text-[13px] text-slate-400" dir="ltr">
+                {user.email}
+              </p>
+            </div>
+          )}
+        </section>
+
+        <section className="card p-4">
+          <div className="flex items-center gap-2 text-[12px] font-bold text-slate-400">
+            <KeyRound size={14} />
+            {user?.hasPassword === false ? 'تعيين كلمة مرور' : 'تغيير كلمة المرور'}
+          </div>
+          <div className="mt-3 space-y-2.5">
+            {user?.hasPassword !== false && (
+              <input
+                className="field py-2.5 text-[14px]"
+                type="password"
+                placeholder="كلمة المرور الحالية"
+                autoComplete="current-password"
+                value={pass.current}
+                onChange={(event) => setPass({ ...pass, current: event.target.value })}
+                dir="ltr"
+              />
+            )}
+            <input
+              className="field py-2.5 text-[14px]"
+              type="password"
+              placeholder="كلمة المرور الجديدة"
+              autoComplete="new-password"
+              value={pass.next}
+              onChange={(event) => setPass({ ...pass, next: event.target.value })}
+              dir="ltr"
+            />
+            <input
+              className="field py-2.5 text-[14px]"
+              type="password"
+              placeholder="تأكيد كلمة المرور الجديدة"
+              autoComplete="new-password"
+              value={pass.confirm}
+              onChange={(event) => setPass({ ...pass, confirm: event.target.value })}
+              dir="ltr"
+            />
+            <button
+              type="button"
+              onClick={changePassword}
+              disabled={passBusy || !pass.next}
+              className="flex w-full items-center justify-center gap-2 rounded-2xl bg-ink-800 py-2.5 text-sm font-bold text-qurb transition disabled:opacity-50"
+            >
+              <Save size={15} />
+              {passBusy ? '...' : 'تحديث كلمة المرور'}
+            </button>
+          </div>
+        </section>
+
+        <section className="card divide-y divide-white/5">
           <div className="flex items-center gap-2 px-4 pt-4 pb-2 text-[12px] font-bold text-slate-400">
             <Lock size={14} />
             الخصوصية
@@ -202,7 +305,7 @@ export default function Settings() {
           تسجيل الخروج
         </button>
 
-        <p className="text-center text-[11px] text-slate-600">قُرب · الإصدار 1.1.0</p>
+        <p className="text-center text-[11px] text-slate-600">قُرب · الإصدار 1.2.0</p>
       </main>
     </div>
   );

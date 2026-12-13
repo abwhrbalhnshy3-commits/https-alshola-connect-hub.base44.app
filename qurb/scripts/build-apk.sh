@@ -32,7 +32,7 @@ docker run --rm \
   -v qurb_apk_node_modules:/app/node_modules \
   -w /app \
   "$NODE_IMAGE" \
-  sh -ec 'if [ ! -d android ]; then npx cap add android; fi; npx cap sync android'
+  sh -ec 'if [ ! -d android ]; then npx cap add android; fi; npx cap sync android; sed -i "s/versionCode 1$/versionCode 3/; s/versionName \"1.0\"/versionName \"1.2.0\"/" android/app/build.gradle'
 
 echo "==> 3/4 توليد الأيقونة وشاشة البداية"
 docker run --rm \

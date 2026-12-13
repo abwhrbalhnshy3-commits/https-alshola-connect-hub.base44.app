@@ -135,6 +135,18 @@ router.post('/google', async (req, res) => {
   return res.json({ token: sign(user), user: publicUser(user) });
 });
 
+router.post('/password', auth, async (req, res) => {
+  const current = String(req.body.currentPassword || '');
+  const next = String(req.body.newPassword || '');
+  if (next.length < 6) return res.status(400).json({ error: 'كلمة المرور الجديدة 6 أحرف على الأقل' });
+  if (req.user.password && !(await bcrypt.compare(current, req.user.password))) {
+    return res.status(401).json({ error: 'كلمة المرور الحالية غير صحيحة' });
+  }
+
+  await prisma.user.update({ where: { id: req.user.id }, data: { password: await bcrypt.hash(next, 10) } });
+  return res.json({ ok: true });
+});
+
 router.get('/me', auth, async (req, res) => {
   const user = await prisma.user.findUnique({
     where: { id: req.user.id },
@@ -145,6 +157,7 @@ router.get('/me', auth, async (req, res) => {
       ...publicUser(user),
       email: user.email,
       phone: user.phone,
+      hasPassword: Boolean(user.password),
       lastSeen: user.lastSeen,
       readReceipts: user.readReceipts,
       showLastSeen: user.showLastSeen,
@@ -176,6 +189,7 @@ router.patch('/me', auth, async (req, res) => {
       ...publicUser(user),
       email: user.email,
       phone: user.phone,
+      hasPassword: Boolean(user.password),
       lastSeen: user.lastSeen,
       readReceipts: user.readReceipts,
       showLastSeen: user.showLastSeen,

@@ -53,8 +53,16 @@ export default function Chats() {
       });
     };
 
+    const onChanged = () => load();
+
     socket.on('message:new', onMessage);
-    return () => socket.off('message:new', onMessage);
+    socket.on('conversation:new', onChanged);
+    socket.on('conversation:deleted', onChanged);
+    return () => {
+      socket.off('message:new', onMessage);
+      socket.off('conversation:new', onChanged);
+      socket.off('conversation:deleted', onChanged);
+    };
   }, [socket, user?.id, load]);
 
   const term = query.trim();

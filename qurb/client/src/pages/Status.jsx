@@ -254,8 +254,8 @@ export default function Status() {
             className="relative flex flex-1 items-center justify-center px-8"
             style={{ background: `linear-gradient(160deg, ${current.color}33, #000 70%)` }}
             onClick={(event) => {
-              const half = event.currentTarget.clientWidth / 2;
-              const next = event.nativeEvent.offsetX > half ? viewing.index + 1 : viewing.index - 1;
+              const rect = event.currentTarget.getBoundingClientRect();
+              const next = event.clientX - rect.left < rect.width / 2 ? viewing.index + 1 : viewing.index - 1;
               setViewing((state) => {
                 if (!state) return null;
                 if (next >= state.statuses.length) return null;

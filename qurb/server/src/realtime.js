@@ -31,6 +31,7 @@ function initRealtime(io) {
       select: { conversationId: true },
     });
     memberships.forEach((membership) => socket.join(`conv:${membership.conversationId}`));
+    socket.join(`user:${socket.userId}`);
 
     broadcastPresence(io);
 

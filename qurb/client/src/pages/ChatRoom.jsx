@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowRight, Check, CheckCheck, Copy, Reply, Send, Trash2, X } from 'lucide-react';
+import { ArrowRight, Check, CheckCheck, Copy, MoreVertical, Reply, Send, Trash2, X } from 'lucide-react';
 import Avatar from '../components/Avatar';
 import TypingDots from '../components/TypingDots';
 import { useAuth } from '../context/AuthContext';
@@ -20,6 +20,7 @@ export default function ChatRoom() {
   const [error, setError] = useState('');
   const [replyTo, setReplyTo] = useState(null);
   const [sheet, setSheet] = useState(null);
+  const [menuOpen, setMenuOpen] = useState(false);
   const online = usePresence(socket);
   const onlineIds = new Set(online);
   const bottomRef = useRef(null);
@@ -77,19 +78,25 @@ export default function ChatRoom() {
       setMessages((current) => current.filter((item) => item.id !== payload.messageId));
     };
 
+    const onConversationDeleted = (payload) => {
+      if (payload.conversationId === conversationId) navigate('/', { replace: true });
+    };
+
     socket.on('message:new', onMessage);
     socket.on('conversation:read', onRead);
     socket.on('typing', onTyping);
     socket.on('message:deleted', onDeleted);
+    socket.on('conversation:deleted', onConversationDeleted);
 
     return () => {
       socket.off('message:new', onMessage);
       socket.off('conversation:read', onRead);
       socket.off('typing', onTyping);
       socket.off('message:deleted', onDeleted);
+      socket.off('conversation:deleted', onConversationDeleted);
       socket.emit('typing', { conversationId, typing: false });
     };
-  }, [socket, conversationId, user?.id, token]);
+  }, [socket, conversationId, user?.id, token, navigate]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
@@ -138,6 +145,16 @@ export default function ChatRoom() {
     try {
       await api(`/api/conversations/${conversationId}/messages/${message.id}`, { method: 'DELETE', token });
       setMessages((current) => current.filter((item) => item.id !== message.id));
+    } catch (problem) {
+      setError(problem.message);
+    }
+  };
+
+  const removeConversation = async () => {
+    setMenuOpen(false);
+    try {
+      await api(`/api/conversations/${conversationId}`, { method: 'DELETE', token });
+      navigate('/', { replace: true });
     } catch (problem) {
       setError(problem.message);
     }
@@ -196,6 +213,14 @@ export default function ChatRoom() {
             </p>
           </div>
         </Link>
+        <button
+          type="button"
+          onClick={() => setMenuOpen(true)}
+          aria-label="خيارات المحادثة"
+          className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-slate-300 transition hover:bg-white/5"
+        >
+          <MoreVertical size={19} />
+        </button>
       </header>
 
       <div className="flex-1 space-y-1.5 overflow-y-auto px-3 py-4">
@@ -265,7 +290,7 @@ export default function ChatRoom() {
           <div className="mb-2 flex items-center gap-2 rounded-xl border-r-2 border-qurb bg-white/5 px-3 py-2">
             <div className="min-w-0 flex-1">
               <p className="text-[11px] font-bold text-qurb">
-                {replyTo.senderId === user.id ? 'الرد على نفسك' : `الرد على ${other?.name}`}
+                {replyTo.senderId === user.id ? 'الرد على رسالتك' : `الرد على ${other?.name}`}
               </p>
               <p className="truncate text-[12px] text-slate-400">{replyTo.body}</p>
             </div>
@@ -299,6 +324,39 @@ export default function ChatRoom() {
           </button>
         </div>
       </div>
+
+      {menuOpen && (
+        <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/60 p-3 backdrop-blur-sm" onClick={() => setMenuOpen(false)}>
+          <div className="card w-full max-w-[440px] overflow-hidden" onClick={(event) => event.stopPropagation()}>
+            <p className="border-b border-white/5 px-4 py-3 text-[12px] font-bold text-slate-400">
+              خيارات المحادثة مع {other?.name || ''}
+            </p>
+            <Link
+              to={other ? `/user/${other.id}` : '/'}
+              onClick={() => setMenuOpen(false)}
+              className="flex w-full items-center gap-3 px-4 py-3 text-right text-sm font-bold text-slate-200 transition hover:bg-white/5"
+            >
+              <ArrowRight size={17} className="text-qurb" />
+              عرض الملف الشخصي
+            </Link>
+            <button
+              type="button"
+              onClick={removeConversation}
+              className="flex w-full items-center gap-3 px-4 py-3 text-right text-sm font-bold text-rose-300 transition hover:bg-white/5"
+            >
+              <Trash2 size={17} />
+              حذف المحادثة
+            </button>
+            <button
+              type="button"
+              onClick={() => setMenuOpen(false)}
+              className="w-full border-t border-white/5 px-4 py-3 text-sm font-bold text-slate-400"
+            >
+              إلغاء
+            </button>
+          </div>
+        </div>
+      )}
 
       {sheet && (
         <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/60 p-3 backdrop-blur-sm" onClick={() => setSheet(null)}>

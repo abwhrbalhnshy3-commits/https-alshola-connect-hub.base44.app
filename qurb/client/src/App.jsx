@@ -1,5 +1,6 @@
 import { Navigate, Route, Routes } from 'react-router-dom';
 import LogoMark from './components/LogoMark';
+import NotificationBridge from './components/NotificationBridge';
 import TabsLayout from './components/TabsLayout';
 import { useAuth } from './context/AuthContext';
 import Auth from './pages/Auth';
@@ -25,7 +26,9 @@ export default function App() {
         ) : !token ? (
           <Auth />
         ) : (
-          <Routes>
+          <>
+            <NotificationBridge />
+            <Routes>
             <Route element={<TabsLayout />}>
               <Route path="/" element={<Chats />} />
               <Route path="/status" element={<Status />} />
@@ -36,7 +39,8 @@ export default function App() {
             <Route path="/user/:id" element={<UserProfile />} />
             <Route path="/new" element={<NewChat />} />
             <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
+            </Routes>
+          </>
         )}
       </div>
     </div>
