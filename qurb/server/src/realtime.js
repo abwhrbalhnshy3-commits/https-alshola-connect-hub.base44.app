@@ -1,12 +1,15 @@
 const prisma = require('./lib/prisma');
 const { verify } = require('./lib/tokens');
-const { messageView } = require('./lib/serialize');
+const { messageView, publicUser, VOICE_BODY } = require('./lib/serialize');
 
 const online = new Map();
 
 function broadcastPresence(io) {
   io.emit('presence', { online: [...online.keys()] });
 }
+
+const mediaUrlOf = (value) =>
+  typeof value === 'string' && value.startsWith('/api/media/') ? value.slice(0, 120) : null;
 
 function initRealtime(io) {
   io.use(async (socket, next) => {
@@ -50,8 +53,13 @@ function initRealtime(io) {
     socket.on('message:send', async (payload, ack) => {
       try {
         const conversationId = Number(payload?.conversationId);
-        const body = String(payload?.body || '').trim().slice(0, 4000);
-        if (!conversationId || !body) return ack?.({ error: 'الرسالة فارغة' });
+        if (!conversationId) return ack?.({ error: 'الرسالة فارغة' });
+
+        const isVoice = payload?.type === 'voice';
+        const body = isVoice ? VOICE_BODY : String(payload?.body || '').trim().slice(0, 4000);
+        const mediaUrl = isVoice ? mediaUrlOf(payload?.mediaUrl) : null;
+        if (isVoice && !mediaUrl) return ack?.({ error: 'تعذّر إرسال الرسالة الصوتية' });
+        if (!isVoice && !body) return ack?.({ error: 'الرسالة فارغة' });
 
         const member = await prisma.conversationMember.findUnique({
           where: { conversationId_userId: { conversationId, userId: socket.userId } },
@@ -65,7 +73,15 @@ function initRealtime(io) {
         }
 
         const message = await prisma.message.create({
-          data: { conversationId, senderId: socket.userId, body, replyToId },
+          data: {
+            conversationId,
+            senderId: socket.userId,
+            body,
+            type: isVoice ? 'voice' : 'text',
+            mediaUrl,
+            duration: isVoice ? Math.max(0, Math.min(600, Math.round(Number(payload?.duration) || 0))) : null,
+            replyToId,
+          },
           include: { replyTo: true },
         });
         await prisma.conversation.update({ where: { id: conversationId }, data: { updatedAt: new Date() } });
@@ -76,6 +92,50 @@ function initRealtime(io) {
       } catch (error) {
         return ack?.({ error: 'تعذّر إرسال الرسالة' });
       }
+    });
+
+    // ── إشارات المكالمات الصوتية والمرئية (WebRTC) ─────────────────
+    const targetRoom = (value) => {
+      const id = Number(value);
+      return id && id !== socket.userId ? `user:${id}` : null;
+    };
+
+    socket.on('call:invite', async (payload) => {
+      const room = targetRoom(payload?.to);
+      if (!room) return;
+      try {
+        const caller = await prisma.user.findUnique({ where: { id: socket.userId } });
+        if (!caller) return;
+        io.to(room).emit('call:incoming', {
+          callId: String(payload?.callId || ''),
+          kind: payload?.kind === 'video' ? 'video' : 'audio',
+          conversationId: payload?.conversationId ? Number(payload.conversationId) : null,
+          offer: payload?.offer || null,
+          from: publicUser(caller),
+        });
+      } catch (error) {
+        // تجاهل الإشارة عند تعذّر قراءة بيانات المتصل
+      }
+    });
+
+    socket.on('call:accept', (payload) => {
+      const room = targetRoom(payload?.to);
+      if (room) io.to(room).emit('call:accepted', { callId: String(payload?.callId || ''), answer: payload?.answer || null });
+    });
+
+    socket.on('call:reject', (payload) => {
+      const room = targetRoom(payload?.to);
+      if (room) io.to(room).emit('call:rejected', { callId: String(payload?.callId || ''), reason: payload?.reason || 'rejected' });
+    });
+
+    socket.on('call:end', (payload) => {
+      const room = targetRoom(payload?.to);
+      if (room) io.to(room).emit('call:ended', { callId: String(payload?.callId || '') });
+    });
+
+    socket.on('call:signal', (payload) => {
+      const room = targetRoom(payload?.to);
+      if (room) io.to(room).emit('call:signal', { callId: String(payload?.callId || ''), data: payload?.data || null });
     });
 
     socket.on('disconnect', () => {

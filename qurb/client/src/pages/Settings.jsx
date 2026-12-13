@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { Bell, KeyRound, Lock, LogOut, Save, Server } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { ArrowRight, Bell, KeyRound, Lock, LogOut, Save, Server } from 'lucide-react';
 import Avatar from '../components/Avatar';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../lib/api';
@@ -28,6 +29,7 @@ function Toggle({ checked, onChange, disabled }) {
 
 export default function Settings() {
   const { user, token, patchUser, logout } = useAuth();
+  const navigate = useNavigate();
   const [form, setForm] = useState({ name: user?.name || '', about: user?.about || '', color: user?.color || COLORS[0] });
   const [server, setServer] = useState(getServerUrl());
   const [notify, setNotify] = useState(localStorage.getItem('qurb.notify') === '1');
@@ -98,9 +100,19 @@ export default function Settings() {
 
   return (
     <div className="flex flex-1 flex-col">
-      <header className="sticky top-0 z-10 border-b border-white/5 bg-ink-900/90 px-4 pb-3 pt-4 backdrop-blur">
-        <h1 className="text-lg font-extrabold leading-none">الإعدادات</h1>
-        <p className="mt-1 text-[11px] text-slate-500">حسابك وخصوصيتك وتفضيلاتك</p>
+      <header className="sticky top-0 z-10 flex items-center gap-2 border-b border-white/5 bg-ink-900/90 px-3 pb-3 pt-4 backdrop-blur">
+        <button
+          type="button"
+          onClick={() => navigate(-1)}
+          aria-label="رجوع"
+          className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-slate-300 transition hover:bg-white/5"
+        >
+          <ArrowRight size={20} />
+        </button>
+        <div>
+          <h1 className="text-lg font-extrabold leading-none">الإعدادات</h1>
+          <p className="mt-1 text-[11px] text-slate-500">حسابك وخصوصيتك وتفضيلاتك</p>
+        </div>
       </header>
 
       <main className="flex-1 space-y-4 px-4 pb-8 pt-4">
@@ -305,7 +317,7 @@ export default function Settings() {
           تسجيل الخروج
         </button>
 
-        <p className="text-center text-[11px] text-slate-600">قُرب · الإصدار 1.2.0</p>
+        <p className="text-center text-[11px] text-slate-600">قُرب · الإصدار 1.3.0</p>
       </main>
     </div>
   );

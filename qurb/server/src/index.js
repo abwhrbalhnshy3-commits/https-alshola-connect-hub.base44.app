@@ -7,17 +7,21 @@ const authRoutes = require('./routes/auth');
 const userRoutes = require('./routes/users');
 const conversationRoutes = require('./routes/conversations');
 const statusRoutes = require('./routes/statuses');
+const mediaRoutes = require('./routes/media');
+const assistantRoutes = require('./routes/assistant');
 const { initRealtime } = require('./realtime');
 
 const app = express();
 app.use(cors({ origin: true }));
-app.use(express.json({ limit: '1mb' }));
+app.use(express.json({ limit: '8mb' }));
 
 app.get('/api/health', (req, res) => res.json({ status: 'ok', app: 'qurb' }));
 app.use('/api/auth', authRoutes);
 app.use('/api/users', userRoutes);
 app.use('/api/conversations', conversationRoutes);
 app.use('/api/statuses', statusRoutes);
+app.use('/api/media', mediaRoutes);
+app.use('/api/assistant', assistantRoutes);
 
 app.use((err, req, res, next) => {
   console.error(err);
@@ -25,7 +29,7 @@ app.use((err, req, res, next) => {
 });
 
 const server = http.createServer(app);
-const io = new Server(server, { cors: { origin: true }, maxHttpBufferSize: 1e6 });
+const io = new Server(server, { cors: { origin: true }, maxHttpBufferSize: 8e6 });
 app.set('io', io);
 initRealtime(io);
 

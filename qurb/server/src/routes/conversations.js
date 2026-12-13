@@ -121,8 +121,14 @@ router.get('/:id/messages', async (req, res) => {
 
 router.post('/:id/messages', async (req, res) => {
   const id = Number(req.params.id);
-  const body = String(req.body.body || '').trim().slice(0, 4000);
-  if (!body) return res.status(400).json({ error: 'الرسالة فارغة' });
+  const isVoice = req.body.type === 'voice';
+  const mediaUrl =
+    isVoice && typeof req.body.mediaUrl === 'string' && req.body.mediaUrl.startsWith('/api/media/')
+      ? req.body.mediaUrl.slice(0, 120)
+      : null;
+  const body = isVoice ? '🎤 رسالة صوتية' : String(req.body.body || '').trim().slice(0, 4000);
+  if (isVoice && !mediaUrl) return res.status(400).json({ error: 'تعذّر إرسال الرسالة الصوتية' });
+  if (!isVoice && !body) return res.status(400).json({ error: 'الرسالة فارغة' });
 
   const conversation = await loadConversation(id);
   if (!conversation || !isMember(conversation, req.user.id)) {
@@ -139,7 +145,15 @@ router.post('/:id/messages', async (req, res) => {
   }
 
   const message = await prisma.message.create({
-    data: { conversationId: id, senderId: req.user.id, body, replyToId: replyTarget ? replyTarget.id : null },
+    data: {
+      conversationId: id,
+      senderId: req.user.id,
+      body,
+      type: isVoice ? 'voice' : 'text',
+      mediaUrl,
+      duration: isVoice ? Math.max(0, Math.min(600, Math.round(Number(req.body.duration) || 0))) : null,
+      replyToId: replyTarget ? replyTarget.id : null,
+    },
     include: { replyTo: true },
   });
   await prisma.conversation.update({ where: { id }, data: { updatedAt: new Date() } });

@@ -96,6 +96,9 @@ model Message {
   conversationId Int
   senderId       Int
   body           String
+  type           String    @default("text")
+  mediaUrl       String?
+  duration       Int?
   createdAt      DateTime  @default(now())
   readAt         DateTime?
   replyToId      Int?
@@ -106,4 +109,13 @@ model Message {
   replies      Message[]    @relation("MessageReply")
 
   @@index([conversationId, createdAt])
+}
+
+model Media {
+  id        String   @id @default(cuid())
+  mime      String
+  data      Bytes
+  size      Int
+  duration  Int?
+  createdAt DateTime @default(now())
 }

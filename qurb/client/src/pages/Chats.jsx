@@ -89,7 +89,7 @@ export default function Chats() {
             >
               <MessageSquarePlus size={18} />
             </Link>
-            <Link to="/settings" aria-label="الإعدادات" className="rounded-full ring-2 ring-transparent transition hover:ring-white/10">
+            <Link to="/profile" aria-label="ملفي الشخصي" className="rounded-full ring-2 ring-transparent transition hover:ring-white/10">
               <Avatar user={user} size={40} />
             </Link>
           </div>

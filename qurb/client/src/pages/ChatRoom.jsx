@@ -1,12 +1,29 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowRight, Check, CheckCheck, Copy, MoreVertical, Reply, Send, Trash2, X } from 'lucide-react';
+import {
+  ArrowRight,
+  Check,
+  CheckCheck,
+  Copy,
+  Mic,
+  MoreVertical,
+  Phone,
+  Reply,
+  Send,
+  Trash2,
+  Video,
+  X,
+} from 'lucide-react';
 import Avatar from '../components/Avatar';
 import TypingDots from '../components/TypingDots';
+import VoiceBubble from '../components/VoiceBubble';
 import { useAuth } from '../context/AuthContext';
+import { useCall } from '../context/CallContext';
 import { api } from '../lib/api';
 import { presenceText, timeShort } from '../lib/format';
 import { usePresence } from '../lib/presence';
+
+const clock = (seconds) => `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
 
 export default function ChatRoom() {
   const { id } = useParams();
@@ -21,12 +38,21 @@ export default function ChatRoom() {
   const [replyTo, setReplyTo] = useState(null);
   const [sheet, setSheet] = useState(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [recording, setRecording] = useState(false);
+  const [recordSeconds, setRecordSeconds] = useState(0);
+  const { startCall } = useCall();
   const online = usePresence(socket);
   const onlineIds = new Set(online);
   const bottomRef = useRef(null);
   const typingTimer = useRef(null);
   const lastTypingSent = useRef(0);
   const pressTimer = useRef(null);
+  const recorderRef = useRef(null);
+  const recordChunks = useRef([]);
+  const recordStream = useRef(null);
+  const recordTimer = useRef(null);
+  const recordDuration = useRef(0);
+  const recordCancelled = useRef(false);
 
   useEffect(() => {
     let alive = true;
@@ -190,6 +216,130 @@ export default function ChatRoom() {
 
   const stopPress = () => clearTimeout(pressTimer.current);
 
+  // ── الرسائل الصوتية ─────────────────────────────────────────────
+  const resetRecorder = () => {
+    clearInterval(recordTimer.current);
+    if (recordStream.current) {
+      recordStream.current.getTracks().forEach((track) => track.stop());
+      recordStream.current = null;
+    }
+    recorderRef.current = null;
+    recordChunks.current = [];
+    setRecording(false);
+    setRecordSeconds(0);
+  };
+
+  const startRecording = async () => {
+    if (recording) return;
+    setError('');
+    if (typeof MediaRecorder === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+      setError('التسجيل الصوتي غير مدعوم على هذا الجهاز');
+      return;
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      recordStream.current = stream;
+      const types = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4'];
+      const mime = types.find((type) => MediaRecorder.isTypeSupported?.(type)) || '';
+      const recorder = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
+
+      recordChunks.current = [];
+      recordCancelled.current = false;
+      recordDuration.current = 0;
+      recorder.ondataavailable = (event) => {
+        if (event.data.size) recordChunks.current.push(event.data);
+      };
+      recorder.onstop = () => finishRecording(recorder.mimeType || 'audio/webm');
+      recorder.start();
+
+      recorderRef.current = recorder;
+      setRecordSeconds(0);
+      setRecording(true);
+      recordTimer.current = setInterval(() => setRecordSeconds((value) => value + 1), 1000);
+    } catch (problem) {
+      setError('تعذّر الوصول إلى الميكروفون');
+    }
+  };
+
+  const stopRecording = (cancel) => {
+    recordCancelled.current = Boolean(cancel);
+    recordDuration.current = recordSeconds;
+    const recorder = recorderRef.current;
+    if (recorder && recorder.state !== 'inactive') recorder.stop();
+    else resetRecorder();
+  };
+
+  const finishRecording = async (mime) => {
+    const cancelled = recordCancelled.current;
+    const duration = Math.max(1, recordDuration.current || 1);
+    const chunks = recordChunks.current;
+    resetRecorder();
+
+    if (cancelled || !chunks.length) return;
+    const blob = new Blob(chunks, { type: mime.split(';')[0] });
+    if (blob.size < 1200) {
+      setError('المقطع قصير جداً');
+      return;
+    }
+
+    try {
+      const dataUrl = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ''));
+        reader.onerror = () => reject(new Error('read'));
+        reader.readAsDataURL(blob);
+      });
+      const media = await api('/api/media', { method: 'POST', body: { dataUrl, duration }, token });
+      await sendVoice(media.url, duration);
+    } catch (problem) {
+      setError(problem.message || 'تعذّر إرسال الرسالة الصوتية');
+    }
+  };
+
+  const sendVoice = async (mediaUrl, duration) => {
+    const replyToId = replyTo?.id || null;
+    setReplyTo(null);
+
+    if (socket?.connected) {
+      socket.emit('message:send', { conversationId, type: 'voice', mediaUrl, duration, replyToId }, (response) => {
+        if (response?.error) {
+          setError(response.error);
+          return;
+        }
+        if (response?.message) {
+          setMessages((current) =>
+            current.some((item) => item.id === response.message.id) ? current : [...current, response.message]
+          );
+        }
+      });
+      return;
+    }
+
+    try {
+      const message = await api(`/api/conversations/${conversationId}/messages`, {
+        method: 'POST',
+        body: { type: 'voice', mediaUrl, duration, replyToId },
+        token,
+      });
+      setMessages((current) => (current.some((item) => item.id === message.id) ? current : [...current, message]));
+    } catch (problem) {
+      setError(problem.message);
+    }
+  };
+
+  useEffect(() => {
+    if (recording && recordSeconds >= 120) stopRecording(false);
+  }, [recording, recordSeconds]);
+
+  useEffect(
+    () => () => {
+      clearInterval(recordTimer.current);
+      if (recordStream.current) recordStream.current.getTracks().forEach((track) => track.stop());
+    },
+    []
+  );
+
   const other = conversation?.user;
   const isOnline = other ? onlineIds.has(other.id) : false;
 
@@ -213,6 +363,24 @@ export default function ChatRoom() {
             </p>
           </div>
         </Link>
+        <button
+          type="button"
+          onClick={() => other && startCall(other, 'audio', conversationId)}
+          disabled={!other}
+          aria-label="مكالمة صوتية"
+          className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-slate-300 transition hover:bg-white/5 disabled:opacity-40"
+        >
+          <Phone size={18} />
+        </button>
+        <button
+          type="button"
+          onClick={() => other && startCall(other, 'video', conversationId)}
+          disabled={!other}
+          aria-label="مكالمة فيديو"
+          className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-slate-300 transition hover:bg-white/5 disabled:opacity-40"
+        >
+          <Video size={19} />
+        </button>
         <button
           type="button"
           onClick={() => setMenuOpen(true)}
@@ -261,7 +429,11 @@ export default function ChatRoom() {
                       <p className="truncate">{message.replyTo.body}</p>
                     </div>
                   )}
-                  <p className="whitespace-pre-wrap break-words">{message.body}</p>
+                  {message.type === 'voice' && message.mediaUrl ? (
+                    <VoiceBubble message={message} mine={mine} />
+                  ) : (
+                    <p className="whitespace-pre-wrap break-words">{message.body}</p>
+                  )}
                   <div className={`mt-1 flex items-center gap-1 ${mine ? 'justify-start text-ink-950/60' : 'justify-end text-slate-500'}`}>
                     <span className="text-[10px]">{timeShort(message.createdAt)}</span>
                     {mine && (message.readAt ? <CheckCheck size={13} /> : <Check size={13} />)}
@@ -299,30 +471,66 @@ export default function ChatRoom() {
             </button>
           </div>
         )}
-        <div className="flex items-end gap-2">
-          <textarea
-            value={text}
-            onChange={(event) => onChange(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter' && !event.shiftKey) {
-                event.preventDefault();
-                send();
-              }
-            }}
-            rows={1}
-            placeholder="اكتب رسالة..."
-            className="max-h-28 flex-1 resize-none rounded-2xl border border-white/5 bg-ink-850 px-4 py-3 text-[15px] text-slate-100 placeholder:text-slate-500 outline-none focus:border-qurb/60"
-          />
-          <button
-            type="button"
-            onClick={send}
-            disabled={!text.trim()}
-            aria-label="إرسال"
-            className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-gradient-to-l from-emerald-400 to-qurb text-ink-950 shadow-glow transition active:scale-95 disabled:opacity-40 disabled:shadow-none"
-          >
-            <Send size={18} className="-scale-x-100" />
-          </button>
-        </div>
+        {recording ? (
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => stopRecording(true)}
+              aria-label="إلغاء التسجيل"
+              className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-ink-850 text-rose-300 transition active:scale-95"
+            >
+              <X size={19} />
+            </button>
+            <div className="flex flex-1 items-center gap-2 rounded-2xl border border-rose-500/30 bg-rose-500/10 px-4 py-3">
+              <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-rose-500" />
+              <span className="text-sm font-bold text-rose-300">جارٍ التسجيل...</span>
+              <span className="ms-auto text-sm font-bold tabular-nums text-slate-200">{clock(recordSeconds)}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => stopRecording(false)}
+              aria-label="إرسال الرسالة الصوتية"
+              className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-gradient-to-l from-emerald-400 to-qurb text-ink-950 shadow-glow transition active:scale-95"
+            >
+              <Send size={18} className="-scale-x-100" />
+            </button>
+          </div>
+        ) : (
+          <div className="flex items-end gap-2">
+            <textarea
+              value={text}
+              onChange={(event) => onChange(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' && !event.shiftKey) {
+                  event.preventDefault();
+                  send();
+                }
+              }}
+              rows={1}
+              placeholder="اكتب رسالة..."
+              className="max-h-28 flex-1 resize-none rounded-2xl border border-white/5 bg-ink-850 px-4 py-3 text-[15px] text-slate-100 placeholder:text-slate-500 outline-none focus:border-qurb/60"
+            />
+            {text.trim() ? (
+              <button
+                type="button"
+                onClick={send}
+                aria-label="إرسال"
+                className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-gradient-to-l from-emerald-400 to-qurb text-ink-950 shadow-glow transition active:scale-95"
+              >
+                <Send size={18} className="-scale-x-100" />
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={startRecording}
+                aria-label="تسجيل رسالة صوتية"
+                className="grid h-11 w-11 shrink-0 place-items-center rounded-full border border-white/5 bg-ink-850 text-qurb transition active:scale-95"
+              >
+                <Mic size={19} />
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       {menuOpen && (
